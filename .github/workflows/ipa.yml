@@ -1,0 +1,21 @@
+name: ipa
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v5
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - run: >
+          xcodebuild -project Utabako.xcodeproj -scheme Utabako
+          -configuration Release -sdk iphoneos -derivedDataPath build
+          CODE_SIGNING_ALLOWED=NO
+      - run: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Utabako.app Payload/
+          zip -qr Utabako.ipa Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Utabako
+          path: Utabako.ipa
