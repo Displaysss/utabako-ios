@@ -1,5 +1,4 @@
 import Foundation
-import Python
 
 @MainActor
 enum PythonHost {

@@ -43,6 +43,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.displaysss.utabako
         ENABLE_USER_SCRIPT_SANDBOXING: NO
+        HEADER_SEARCH_PATHS: $(inherited) $(BUILT_PRODUCTS_DIR)/Python.framework/Headers
+        SWIFT_OBJC_BRIDGING_HEADER: App/Utabako-Bridging-Header.h
   UtabakoActivity:
     type: app-extension
     platform: iOS
