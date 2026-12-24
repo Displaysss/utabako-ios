@@ -42,6 +42,12 @@ struct HomeView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio]) { result in
             Task { await player.importSong(result) }
         }
+        .alert("Download", isPresented: Binding(get: { player.report != nil }, set: { if !$0 { player.report = nil } })) {
+            Button("Copy") { UIPasteboard.general.string = player.report }
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(player.report ?? "")
+        }
         .task {
             python = PythonHost.start()
             await player.restore()

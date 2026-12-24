@@ -7,6 +7,7 @@ final class SongPlayer {
     private(set) var current = LyricLine(time: 0)
     private(set) var isPlaying = false
     private(set) var message = "Choose your song file"
+    var report: String?
     @ObservationIgnored private var audio: AVAudioPlayer?
     @ObservationIgnored private var sent = ""
     private let saved = URL.documentsDirectory.appending(path: "test.m4a")
@@ -45,7 +46,8 @@ final class SongPlayer {
         if reply.hasPrefix("Downloaded") {
             await load()
         }
-        message = reply
+        message = reply.hasPrefix("Downloaded") ? reply : "Download failed"
+        report = reply
     }
 
     func toggle() {
