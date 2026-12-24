@@ -2,20 +2,52 @@ name: Utabako
 options:
   deploymentTarget:
     iOS: "26.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.2"
+    CURRENT_PROJECT_VERSION: "3"
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: "1"
 targets:
   Utabako:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes: [Info.plist]
+      - Shared
+    dependencies:
+      - target: UtabakoActivity
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: Utabako
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIBackgroundModes: [audio]
+        NSSupportsLiveActivities: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.displaysss.utabako
-        MARKETING_VERSION: "0.1"
-        CURRENT_PROJECT_VERSION: "1"
-        SWIFT_VERSION: "6.0"
-        TARGETED_DEVICE_FAMILY: "1"
-        GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+  UtabakoActivity:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Activity
+        excludes: [Info.plist]
+      - Shared
+    info:
+      path: Activity/Info.plist
+      properties:
+        CFBundleDisplayName: Utabako
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.displaysss.utabako.activity
 schemes:
   Utabako:
     build:
