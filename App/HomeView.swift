@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct HomeView: View {
     @State private var player = SongPlayer()
     @State private var picking = false
+    @State private var python = "Python not started"
 
     var body: some View {
         VStack(spacing: 14) {
@@ -22,6 +23,7 @@ struct HomeView: View {
             Button("Start activity") { player.startActivity() }
             Button("Stop activity") { Task { await DemoActivity.stop() } }
             Button("Choose song") { picking = true }
+            Text(python).font(.footnote)
             Text(player.message).font(.footnote).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
@@ -34,6 +36,7 @@ struct HomeView: View {
             Task { await player.importSong(result) }
         }
         .task {
+            python = PythonHost.start()
             await player.restore()
             await player.follow()
         }

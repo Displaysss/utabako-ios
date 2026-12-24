@@ -8,6 +8,7 @@ final class SongPlayer {
     private(set) var isPlaying = false
     private(set) var message = "Choose your song file"
     @ObservationIgnored private var audio: AVAudioPlayer?
+    @ObservationIgnored private var sent = ""
     private let saved = URL.documentsDirectory.appending(path: "test.m4a")
 
     func restore() async {
@@ -25,6 +26,7 @@ final class SongPlayer {
             }
             let data = try Data(contentsOf: url)
             audio?.stop()
+            await DemoActivity.stop()
             isPlaying = false
             try data.write(to: saved, options: .atomic)
             await load()
@@ -52,14 +54,27 @@ final class SongPlayer {
         }
     }
 
+    /// Two lines per update, so iOS gets half as many updates.
+    private func page() -> (line: String, romaji: String, next: String) {
+        let lines = song.lines
+        guard let index = lines.lastIndex(where: { $0.time == current.time }) else {
+            return (current.line, current.romaji, "")
+        }
+        let first = index - index % 2
+        let second = first + 1 < lines.count ? lines[first + 1].line : ""
+        return (lines[first].line, lines[first].romaji, second)
+    }
+
     func startActivity() {
-        do {
-            try DemoActivity.start(title: song.title, line: current.line, romaji: current.romaji)
-            message = "Activity started. Lock the phone."
-            let line = current
-            Task { await DemoActivity.show(line: line.line, romaji: line.romaji) }
-        } catch {
-            message = "Could not start: \(error.localizedDescription)"
+        Task {
+            do {
+                let now = page()
+                try await DemoActivity.start(title: song.title, line: now.line, romaji: now.romaji, next: now.next)
+                sent = now.line + now.next
+                message = "Activity started. Lock the phone."
+            } catch {
+                message = "Could not start: \(error.localizedDescription)"
+            }
         }
     }
 
@@ -67,11 +82,15 @@ final class SongPlayer {
         while !Task.isCancelled {
             if let audio {
                 isPlaying = audio.isPlaying
-                let next = song.lines.last { $0.time <= audio.currentTime } ?? LyricLine(time: 0)
+                let next = song.lines.last { $0.time <= audio.currentTime + 0.3 } ?? LyricLine(time: 0)
                 if next.time != current.time {
                     current = next
                     publish()
-                    Task { await DemoActivity.show(line: next.line, romaji: next.romaji) }
+                    let now = page()
+                    if now.line + now.next != sent {
+                        sent = now.line + now.next
+                        Task { await DemoActivity.show(line: now.line, romaji: now.romaji, next: now.next) }
+                    }
                 }
             }
             try? await Task.sleep(for: .milliseconds(200))

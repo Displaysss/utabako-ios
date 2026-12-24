@@ -53,6 +53,7 @@ private struct Lines: View {
             Text(title).font(.caption).foregroundStyle(.secondary)
             Text(state.line).font(.headline)
             Text(state.romaji).font(.subheadline).foregroundStyle(teal)
+            Text(state.next).font(.subheadline).foregroundStyle(.secondary)
         }
     }
 }
