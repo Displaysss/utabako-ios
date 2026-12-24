@@ -35,6 +35,19 @@ final class SongPlayer {
         }
     }
 
+    func download(_ address: String) async {
+        message = "Downloading..."
+        audio?.stop()
+        isPlaying = false
+        await DemoActivity.stop()
+        let target = saved
+        let reply = await Task.detached { PythonHost.download(address, to: target) }.value
+        if reply.hasPrefix("Downloaded") {
+            await load()
+        }
+        message = reply
+    }
+
     func toggle() {
         guard let audio else { return }
         if audio.isPlaying {

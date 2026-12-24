@@ -25,13 +25,13 @@ struct PlaybackActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Circle().fill(teal.gradient).frame(width: 52, height: 52)
+                    Circle().fill(teal.gradient).frame(width: 36, height: 36)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     Circle().fill(.pink.gradient).frame(width: 36, height: 36)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Lines(title: context.attributes.title, state: context.state)
+                    Lines(title: nil, state: context.state)
                 }
             } compactLeading: {
                 Circle().fill(teal.gradient).frame(width: 24, height: 24)
@@ -45,15 +45,19 @@ struct PlaybackActivity: Widget {
 }
 
 private struct Lines: View {
-    let title: String
+    let title: String?
     let state: PlaybackAttributes.ContentState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            if let title {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
             Text(state.line).font(.headline)
             Text(state.romaji).font(.subheadline).foregroundStyle(teal)
             Text(state.next).font(.subheadline).foregroundStyle(.secondary)
         }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
     }
 }

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct HomeView: View {
     @State private var player = SongPlayer()
     @State private var picking = false
+    @State private var link = ""
     @State private var python = "Python not started"
 
     var body: some View {
@@ -12,7 +13,7 @@ struct HomeView: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: 220, height: 220)
+                    .frame(width: 150, height: 150)
                     .clipShape(RoundedRectangle(cornerRadius: 28))
             }
             Text(player.song.title).font(.title2.bold())
@@ -24,6 +25,12 @@ struct HomeView: View {
             Button("Stop activity") { Task { await DemoActivity.stop() } }
             Button("Choose song") { picking = true }
             Text(python).font(.footnote)
+            TextField("Paste a YouTube link", text: $link)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            Button("Download") { Task { await player.download(link) } }
+                .disabled(link.isEmpty)
             Text(player.message).font(.footnote).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
