@@ -11,7 +11,7 @@ enum PythonHost {
         setenv("PYTHONDONTWRITEBYTECODE", "1", 1)
         let output = URL.temporaryDirectory.appending(path: "python.txt")
         setenv("UTABAKO_OUTPUT", output.path, 1)
-        setenv("PYTHONPATH", resources + "/app_packages", 1)
+        setenv("PYTHONPATH", resources + "/app_packages:" + resources + "/pylib", 1)
         Py_Initialize()
         let code = """
         import os, sys, ssl, sqlite3
@@ -42,14 +42,21 @@ enum PythonHost {
         folder = tempfile.gettempdir()
         try:
             import certifi, yt_dlp
+            import utabako_jsc
             os.environ["SSL_CERT_FILE"] = certifi.where()
             with open(os.path.join(os.environ["TMPDIR"], "request.json")) as file:
                 job = json.load(file)
             errors = []
-            for client in ["default", "android", "ios"]:
+            warnings = []
+            class Log:
+                def debug(self, text): pass
+                def info(self, text): pass
+                def warning(self, text): warnings.append(text[:200])
+                def error(self, text): pass
+            for client in ["default", "web", "tv", "web_safari"]:
                 options = {"format": "bestaudio[ext=m4a]/18", "outtmpl": job["target"], "noplaylist": True,
                            "overwrites": True, "continuedl": False, "cachedir": False, "fixup": "never",
-                           "quiet": True, "extractor_args": {"youtube": {"player_client": [client]}}}
+                           "quiet": True, "logger": Log(), "extractor_args": {"youtube": {"player_client": [client]}}}
                 try:
                     with yt_dlp.YoutubeDL(options) as downloader:
                         info = downloader.extract_info(job["url"])
@@ -58,7 +65,7 @@ enum PythonHost {
                 except Exception as error:
                     errors.append(client + ": " + str(error))
             else:
-                message = "Failed: " + " | ".join(errors)
+                message = "Failed: " + " | ".join(errors) + " | warnings: " + " / ".join(list(dict.fromkeys(warnings))[:6])
         except Exception as error:
             message = "Failed: " + str(error)
         with open(os.path.join(os.environ["TMPDIR"], "reply.txt"), "w") as file:
