@@ -45,11 +45,20 @@ enum PythonHost {
             os.environ["SSL_CERT_FILE"] = certifi.where()
             with open(os.path.join(os.environ["TMPDIR"], "request.json")) as file:
                 job = json.load(file)
-            options = {"format": "bestaudio[ext=m4a]", "outtmpl": job["target"], "noplaylist": True,
-                       "overwrites": True, "cachedir": False, "fixup": "never", "quiet": True}
-            with yt_dlp.YoutubeDL(options) as downloader:
-                info = downloader.extract_info(job["url"])
-            message = "Downloaded: " + info.get("title", "song")
+            errors = []
+            for client in ["default", "android", "ios"]:
+                options = {"format": "bestaudio[ext=m4a]/18", "outtmpl": job["target"], "noplaylist": True,
+                           "overwrites": True, "continuedl": False, "cachedir": False, "fixup": "never",
+                           "quiet": True, "extractor_args": {"youtube": {"player_client": [client]}}}
+                try:
+                    with yt_dlp.YoutubeDL(options) as downloader:
+                        info = downloader.extract_info(job["url"])
+                    message = "Downloaded: " + info.get("title", "song") + " (" + client + ")"
+                    break
+                except Exception as error:
+                    errors.append(client + ": " + str(error))
+            else:
+                message = "Failed: " + " | ".join(errors)
         except Exception as error:
             message = "Failed: " + str(error)
         with open(os.path.join(os.environ["TMPDIR"], "reply.txt"), "w") as file:
