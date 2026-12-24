@@ -38,12 +38,15 @@ final class SongPlayer {
         if audio.isPlaying {
             audio.pause()
             isPlaying = false
+            publish()
             return
         }
         do {
             try AVAudioSession.sharedInstance().setCategory(.playback)
             try AVAudioSession.sharedInstance().setActive(true)
             isPlaying = audio.play()
+            NowPlaying.connect { [weak self] in self?.toggle() }
+            publish()
         } catch {
             message = "Could not play: \(error.localizedDescription)"
         }
@@ -53,6 +56,8 @@ final class SongPlayer {
         do {
             try DemoActivity.start(title: song.title, line: current.line, romaji: current.romaji)
             message = "Activity started. Lock the phone."
+            let line = current
+            Task { await DemoActivity.show(line: line.line, romaji: line.romaji) }
         } catch {
             message = "Could not start: \(error.localizedDescription)"
         }
@@ -65,11 +70,17 @@ final class SongPlayer {
                 let next = song.lines.last { $0.time <= audio.currentTime } ?? LyricLine(time: 0)
                 if next.time != current.time {
                     current = next
-                    await DemoActivity.show(line: next.line, romaji: next.romaji)
+                    publish()
+                    Task { await DemoActivity.show(line: next.line, romaji: next.romaji) }
                 }
             }
             try? await Task.sleep(for: .milliseconds(200))
         }
+    }
+
+    private func publish() {
+        guard let audio else { return }
+        NowPlaying.show(song, current, elapsed: audio.currentTime, duration: audio.duration, playing: audio.isPlaying)
     }
 
     private func load() async {
