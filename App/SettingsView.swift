@@ -58,6 +58,7 @@ struct SettingsView: View {
     private var look: some View {
         card("Look") {
             link("Colour") { AppearanceView() }
+            link("App icon") { AppIconView() }
             choice("Text size") {
                 Picker("Text size", selection: $textSize) {
                     Text("Small").tag("small")
