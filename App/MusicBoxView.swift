@@ -1,0 +1,78 @@
+import SwiftUI
+
+struct MusicBoxView: View {
+    let player: SongPlayer
+    let addSongs: () -> Void
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack {
+                Text("Music box").font(.system(size: 32, weight: .bold, design: .rounded))
+                Spacer()
+                Menu {
+                    Button("Add songs", systemImage: "plus", action: addSongs)
+                    Button("Start Lock Screen activity", systemImage: "lock") { player.startActivity() }
+                    Button("Stop activity", systemImage: "xmark") { Task { await DemoActivity.stop() } }
+                } label: {
+                    Image(systemName: "gearshape").foregroundStyle(.white).frame(width: 44, height: 44)
+                }
+                .glassEffect(in: .rect(cornerRadius: 17))
+            }
+            Sleeve(data: player.song.cover, progress: player.duration > 0 ? player.position / player.duration : 0, size: 264)
+                .gesture(DragGesture(minimumDistance: 10).onChanged { seek(to: $0.location) })
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(player.song.title).font(.system(size: 24, weight: .bold, design: .rounded)).lineLimit(1)
+                    Text(player.song.artist.isEmpty ? player.message : player.song.artist).foregroundStyle(Theme.soft).lineLimit(1)
+                }
+                Spacer()
+                SquareButton(symbol: player.isFavorite ? "heart.fill" : "heart", label: "Favourite", size: 48) {
+                    player.toggleFavorite()
+                }
+            }
+            karaoke
+            HStack(spacing: 28) {
+                SquareButton(symbol: "backward.fill", label: "Previous", size: 56) { Task { await player.skip(-1) } }
+                SquareButton(symbol: player.isPlaying ? "pause.fill" : "play.fill", label: "Play or pause", size: 76, filled: true) {
+                    player.toggle()
+                }
+                SquareButton(symbol: "forward.fill", label: "Next", size: 56) { Task { await player.skip(1) } }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Dragging around the ring seeks, clockwise from the top.
+    private func seek(to point: CGPoint) {
+        let turn = atan2(point.x - 132, 132 - point.y) / (2 * .pi)
+        player.seek(to: (turn < 0 ? turn + 1 : turn) * player.duration)
+    }
+
+    private var karaoke: some View {
+        let lines = player.song.lines
+        let index = lines.lastIndex { $0.time == player.current.time }
+        let before = index.flatMap { $0 > 0 ? lines[$0 - 1] : nil }
+        let after = index.flatMap { $0 + 1 < lines.count ? lines[$0 + 1] : nil } ?? (index == nil ? lines.first : nil)
+        return VStack(spacing: 6) {
+            row(before, active: false)
+            row(player.current, active: true)
+            row(after, active: false)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(in: .rect(cornerRadius: 18))
+    }
+
+    private func row(_ lyric: LyricLine?, active: Bool) -> some View {
+        VStack(spacing: 0) {
+            Text(lyric?.line ?? " ")
+                .font(.system(size: active ? 19 : 15, weight: active ? .bold : .regular, design: .rounded))
+                .foregroundStyle(active ? Theme.accent : Theme.dim)
+            Text(lyric?.romaji ?? " ").font(.system(size: 12, weight: active ? .bold : .regular))
+                .foregroundStyle(active ? .white : Theme.dim)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+    }
+}

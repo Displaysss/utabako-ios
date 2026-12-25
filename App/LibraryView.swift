@@ -5,67 +5,108 @@ struct Track: Identifiable {
     let title: String
     let artist: String
     let art: Data?
+    let added: Date
+}
+
+enum SongFilter: String, Identifiable {
+    case all = "All songs"
+    case favourites = "Favourites"
+    case recent = "Recently added"
+
+    var id: String { rawValue }
 }
 
 struct LibraryView: View {
     let player: SongPlayer
+    @Binding var list: SongFilter?
+    let addSongs: () -> Void
+    @State private var showingPlaylists = false
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack {
+                Text("Library").font(.system(size: 32, weight: .bold, design: .rounded))
+                Spacer()
+                SquareButton(symbol: "square.and.arrow.down", label: "Import from Files", action: addSongs)
+            }
+            LazyVGrid(columns: [GridItem(spacing: 14), GridItem()], spacing: 14) {
+                tile("Favourites", [0xFF78AA, 0x2B1B3D]) { list = .favourites }
+                tile("Recently added", [0x34D9C8, 0x0A0F1E]) { list = .recent }
+                tile("Playlists", [0x4F8CFF, 0x8F7BFF]) { showingPlaylists = true }
+                tile("Downloads", [0xFFC266, 0x7A3B4F], action: nil)
+            }
+            Spacer(minLength: 0)
+        }
+        .sheet(isPresented: $showingPlaylists) {
+            PlaylistsView(player: player)
+        }
+    }
+
+    private func tile(_ title: String, _ colors: [Int], action: (() -> Void)?) -> some View {
+        Button {
+            action?()
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 24)
+                    .fill(LinearGradient(colors: colors.map(Theme.hex), startPoint: .topLeading, endPoint: .bottomTrailing))
+                    .frame(height: 136)
+                Text(action == nil ? "\(title) · soon" : title).fontWeight(.semibold).foregroundStyle(.white)
+            }
+        }
+    }
+}
+
+struct SongList: View {
+    let player: SongPlayer
+    let filter: SongFilter
     @Environment(\.dismiss) private var dismiss
     @State private var tracks: [Track] = []
     @State private var query = ""
 
     private var shown: [Track] {
-        guard !query.isEmpty else { return tracks }
-        return tracks.filter { $0.title.localizedStandardContains(query) || $0.artist.localizedStandardContains(query) }
+        var found = tracks
+        if filter == .favourites {
+            found = found.filter { player.favorites.contains($0.id.lastPathComponent) }
+        }
+        if filter == .recent {
+            found.sort { $0.added > $1.added }
+        }
+        guard !query.isEmpty else { return found }
+        return found.filter { $0.title.localizedStandardContains(query) || $0.artist.localizedStandardContains(query) }
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(shown) { track in
-                    Button {
-                        Task { await player.play(track.id) }
-                        dismiss()
-                    } label: {
-                        row(track)
+            List(shown) { track in
+                Button {
+                    Task { await player.play(track.id) }
+                    dismiss()
+                } label: {
+                    HStack(spacing: 12) {
+                        Sleeve(data: track.art, progress: 0, size: 52)
+                        VStack(alignment: .leading) {
+                            Text(track.title).lineLimit(1)
+                            Text(track.artist).font(.caption).foregroundStyle(Theme.soft).lineLimit(1)
+                        }
                     }
-                    .swipeActions {
-                        Button("Delete", role: .destructive) {
-                            Task {
-                                await player.delete(track.id)
-                                tracks = await player.tracks()
-                            }
+                    .foregroundStyle(.white)
+                }
+                .listRowBackground(Color.white.opacity(0.08))
+                .swipeActions {
+                    Button("Delete", role: .destructive) {
+                        Task {
+                            await player.delete(track.id)
+                            tracks = await player.tracks()
                         }
                     }
                 }
             }
-            .navigationTitle("Library")
+            .scrollContentBackground(.hidden)
+            .background { MusicBoxBackground() }
+            .navigationTitle(filter.rawValue)
             .searchable(text: $query, prompt: "Search songs or artists")
-            .overlay {
-                if tracks.isEmpty {
-                    ContentUnavailableView("No songs yet", systemImage: "music.note", description: Text("Add songs from the ⋯ menu."))
-                }
-            }
             .task { tracks = await player.tracks() }
         }
         .fontDesign(.rounded)
-    }
-
-    private func row(_ track: Track) -> some View {
-        HStack(spacing: 12) {
-            Group {
-                if let data = track.art, let image = UIImage(data: data) {
-                    Image(uiImage: image).resizable().scaledToFill()
-                } else {
-                    Rectangle().fill(.teal.gradient)
-                }
-            }
-            .frame(width: 48, height: 48)
-            .clipShape(.rect(cornerRadius: 14))
-            VStack(alignment: .leading) {
-                Text(track.title).lineLimit(1)
-                Text(track.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
-        }
-        .foregroundStyle(.primary)
     }
 }

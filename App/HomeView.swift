@@ -1,42 +1,53 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-private let teal = Color(red: 0.2, green: 0.85, blue: 0.78)
-private let ink = Color(red: 0.03, green: 0.08, blue: 0.11)
+enum Page: CaseIterable {
+    case box, library, discover
+
+    var title: String {
+        switch self {
+        case .box: "Music box"
+        case .library: "Library"
+        case .discover: "Discover"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .box: "opticaldisc"
+        case .library: "square.grid.2x2"
+        case .discover: "sparkles"
+        }
+    }
+}
 
 struct HomeView: View {
     @State private var player = SongPlayer.shared
+    @State private var page = Page.box
     @State private var picking = false
-    @State private var browsing = false
+    @State private var list: SongFilter?
 
     var body: some View {
-        VStack(spacing: 18) {
-            header
-            cover
-            VStack(spacing: 2) {
-                Text(player.song.title).font(.title2.bold()).lineLimit(1)
-                Text(player.song.artist.isEmpty ? player.message : player.song.artist)
-                    .foregroundStyle(.secondary).lineLimit(1)
+        VStack(spacing: 14) {
+            switch page {
+            case .box:
+                MusicBoxView(player: player) { picking = true }
+            case .library:
+                LibraryView(player: player, list: $list) { picking = true }
+                miniPlayer
+            case .discover:
+                ContentUnavailableView("Discover", systemImage: "sparkles", description: Text("Mixes come later."))
+                miniPlayer
             }
-            karaoke
-            Spacer(minLength: 0)
-            seekBar
-            controls
+            tabBar
         }
-        .fontDesign(.rounded)
         .padding(.horizontal, 20)
-        .padding(.bottom, 12)
-        .background {
-            ZStack {
-                ink
-                RadialGradient(colors: [Color(red: 0.09, green: 0.31, blue: 0.3), .clear], center: .topLeading, startRadius: 0, endRadius: 420)
-                RadialGradient(colors: [Color(red: 0.17, green: 0.11, blue: 0.24), .clear], center: .trailing, startRadius: 0, endRadius: 380)
-            }
-            .ignoresSafeArea()
-        }
+        .padding(.bottom, 8)
+        .background { MusicBoxBackground() }
+        .fontDesign(.rounded)
         .preferredColorScheme(.dark)
-        .sheet(isPresented: $browsing) {
-            LibraryView(player: player)
+        .sheet(item: $list) { filter in
+            SongList(player: player, filter: filter)
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             Task { await player.importSongs(result) }
@@ -47,90 +58,42 @@ struct HomeView: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            Text("Music box").font(.largeTitle.bold())
-            Spacer()
-            Button {
-                browsing = true
-            } label: {
-                Image(systemName: "music.note.list").frame(width: 44, height: 44)
+    private var miniPlayer: some View {
+        HStack(spacing: 12) {
+            Sleeve(data: player.song.cover, progress: player.duration > 0 ? player.position / player.duration : 0, size: 52)
+            VStack(alignment: .leading) {
+                Text(player.song.title).fontWeight(.semibold).lineLimit(1)
+                Text(player.song.artist).font(.footnote).foregroundStyle(Theme.soft).lineLimit(1)
             }
-            .accessibilityLabel("Library")
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
-            Menu {
-                Button("Add songs", systemImage: "music.note") { picking = true }
-                Button("Start Lock Screen activity", systemImage: "lock") { player.startActivity() }
-                Button("Stop activity", systemImage: "xmark") { Task { await DemoActivity.stop() } }
-            } label: {
-                Image(systemName: "ellipsis").frame(width: 44, height: 44)
+            Spacer(minLength: 0)
+            SquareButton(symbol: player.isPlaying ? "pause.fill" : "play.fill", label: "Play or pause") { player.toggle() }
+            SquareButton(symbol: "forward.fill", label: "Next") { Task { await player.skip(1) } }
+        }
+        .padding(8)
+        .glassEffect(in: .rect(cornerRadius: 22))
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                ForEach(Page.allCases, id: \.self) { item in
+                    Button {
+                        page = item
+                    } label: {
+                        VStack(spacing: 2) {
+                            Image(systemName: item.symbol).font(.system(size: 20))
+                            Text(item.title).font(.system(size: 11))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .foregroundStyle(page == item ? Theme.accent : Theme.soft)
+                        .background(.white.opacity(page == item ? 0.16 : 0), in: .rect(cornerRadius: 16))
+                        .contentShape(.rect)
+                    }
+                }
             }
-            .glassEffect(in: .rect(cornerRadius: 16))
+            .padding(4)
+            .glassEffect(in: .rect(cornerRadius: 22))
+            SquareButton(symbol: "magnifyingglass", label: "Search", size: 60) { list = .all }
         }
-    }
-
-    private var cover: some View {
-        Group {
-            if let data = player.song.cover, let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                LinearGradient(colors: [.purple, .pink, .orange], startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-        }
-        .frame(width: 236, height: 236)
-        .clipShape(.rect(cornerRadius: 60))
-        .padding(6)
-        .overlay {
-            RoundedRectangle(cornerRadius: 66).stroke(.white.opacity(0.14), lineWidth: 5)
-            RoundedRectangle(cornerRadius: 66)
-                .trim(from: 0, to: player.duration > 0 ? player.position / player.duration : 0)
-                .stroke(teal, lineWidth: 5)
-        }
-    }
-
-    private var karaoke: some View {
-        let lines = player.song.lines
-        let index = lines.lastIndex { $0.time == player.current.time }
-        return VStack(spacing: 8) {
-            row(index.flatMap { $0 > 0 ? lines[$0 - 1] : nil }, active: false)
-            row(player.current, active: true)
-            row(index.flatMap { $0 + 1 < lines.count ? lines[$0 + 1] : nil } ?? (index == nil ? lines.first : nil), active: false)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(12)
-        .glassEffect(in: .rect(cornerRadius: 18))
-    }
-
-    private func row(_ lyric: LyricLine?, active: Bool) -> some View {
-        VStack(spacing: 0) {
-            Text(lyric?.line ?? " ").font(active ? .title3.bold() : .subheadline)
-            Text(lyric?.romaji ?? " ").font(.caption).foregroundStyle(active ? teal : .secondary)
-        }
-        .foregroundStyle(active ? .primary : .secondary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
-    }
-
-    private var seekBar: some View {
-        Slider(
-            value: Binding(get: { player.position }, set: { player.seek(to: $0) }),
-            in: 0...max(player.duration, 1)
-        )
-        .tint(teal)
-    }
-
-    private var controls: some View {
-        HStack(spacing: 28) {
-            control("backward.fill", size: 56) { Task { await player.skip(-1) } }
-            control(player.isPlaying ? "pause.fill" : "play.fill", size: 76) { player.toggle() }
-            control("forward.fill", size: 56) { Task { await player.skip(1) } }
-        }
-    }
-
-    private func control(_ symbol: String, size: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol).font(.title).foregroundStyle(.white).frame(width: size, height: size)
-        }
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: size * 0.36))
     }
 }

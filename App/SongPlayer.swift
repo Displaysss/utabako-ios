@@ -12,9 +12,12 @@ final class SongPlayer {
     private(set) var message = "Add songs from the menu"
     private(set) var position = 0.0
     private(set) var duration = 0.0
+    private(set) var favorites = Set(UserDefaults.standard.stringArray(forKey: "favorites") ?? [])
+    private(set) var fileName = ""
     @ObservationIgnored private var audio: AVAudioPlayer?
     @ObservationIgnored private var files: [URL] = []
     @ObservationIgnored private var index = 0
+    @ObservationIgnored private var queue: [String]?
     @ObservationIgnored private var cover: Data?
     @ObservationIgnored private var upNextCover: Data?
     @ObservationIgnored private var sent: PlaybackAttributes.ContentState?
@@ -129,18 +132,41 @@ final class SongPlayer {
     }
 
     func tracks() async -> [Track] {
-        scan()
         var list: [Track] = []
-        for url in files {
+        for url in allSongs() {
             let info = try? await SongInfo.read(url)
             let name = url.deletingPathExtension().lastPathComponent
             let title = info.map { $0.title == "Test song" ? name : $0.title } ?? name
-            list.append(Track(id: url, title: title, artist: info?.artist ?? "", art: thumbnail(info?.cover, side: 96, limit: 8000)))
+            list.append(Track(id: url, title: title, artist: info?.artist ?? "", art: thumbnail(info?.cover, side: 156, limit: 20000),
+                              added: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast))
         }
         return list
     }
 
+    var isFavorite: Bool {
+        favorites.contains(fileName)
+    }
+
+    func toggleFavorite() {
+        guard !fileName.isEmpty else { return }
+        favorites.formSymmetricDifference([fileName])
+        UserDefaults.standard.set(Array(favorites), forKey: "favorites")
+    }
+
+    func play(queue urls: [URL]) async {
+        guard !urls.isEmpty else { return }
+        audio?.stop()
+        queue = urls.map(\.lastPathComponent)
+        files = []
+        index = 0
+        scan()
+        await load()
+        toggle()
+    }
+
     func play(_ url: URL) async {
+        queue = nil
+        scan()
         guard let found = files.firstIndex(of: url) else { return }
         audio?.stop()
         index = found
@@ -163,6 +189,7 @@ final class SongPlayer {
             wantsPlay = false
             isPlaying = false
             song = SongInfo()
+            fileName = ""
             current = LyricLine(time: 0)
             position = 0
             duration = 0
@@ -195,12 +222,19 @@ final class SongPlayer {
         }
     }
 
-    private func scan() {
-        let playing = files.indices.contains(index) ? files[index] : nil
+    private func allSongs() -> [URL] {
         let found = (try? FileManager.default.contentsOfDirectory(at: .documentsDirectory, includingPropertiesForKeys: nil)) ?? []
-        files = found
+        return found
             .filter { ["m4a", "mp3", "aac", "wav"].contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+    }
+
+    private func scan() {
+        let playing = files.indices.contains(index) ? files[index] : nil
+        files = allSongs()
+        if let queue {
+            files = queue.compactMap { name in files.first { $0.lastPathComponent == name } }
+        }
         index = playing.flatMap { files.firstIndex(of: $0) } ?? min(index, max(files.count - 1, 0))
     }
 
@@ -213,6 +247,7 @@ final class SongPlayer {
             }
             audio = try AVAudioPlayer(contentsOf: files[index])
             duration = audio?.duration ?? 0
+            fileName = files[index].lastPathComponent
             position = 0
             current = LyricLine(time: 0)
             cover = thumbnail(song.cover, side: 64, limit: 1500)

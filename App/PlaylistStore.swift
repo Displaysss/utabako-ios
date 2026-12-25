@@ -1,0 +1,61 @@
+import Foundation
+import Observation
+
+struct Playlist: Codable, Identifiable, Hashable {
+    var id = UUID()
+    var name: String
+    var songs: [String] = []
+    var updatedAt = Date()
+}
+
+@MainActor @Observable
+final class PlaylistStore {
+    static let shared = PlaylistStore()
+
+    private(set) var lists: [Playlist] = []
+    private(set) var problem: String?
+    @ObservationIgnored private let file = URL.documentsDirectory.appending(path: "playlists.json")
+    @ObservationIgnored private var canSave = true
+
+    private init() {
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        do {
+            lists = try JSONDecoder().decode([Playlist].self, from: Data(contentsOf: file))
+        } catch {
+            canSave = false
+            problem = "Could not read your playlists, so changes are not saved."
+        }
+    }
+
+    func create(_ name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        lists.append(Playlist(name: trimmed))
+        save()
+    }
+
+    func delete(_ id: UUID) {
+        lists.removeAll { $0.id == id }
+        save()
+    }
+
+    func toggle(_ song: String, in id: UUID) {
+        guard let index = lists.firstIndex(where: { $0.id == id }) else { return }
+        if lists[index].songs.contains(song) {
+            lists[index].songs.removeAll { $0 == song }
+        } else {
+            lists[index].songs.append(song)
+        }
+        lists[index].updatedAt = Date()
+        save()
+    }
+
+    private func save() {
+        guard canSave else { return }
+        do {
+            try JSONEncoder().encode(lists).write(to: file, options: .atomic)
+        } catch {
+            problem = "Could not save: \(error.localizedDescription)"
+        }
+    }
+}
