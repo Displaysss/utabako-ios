@@ -46,7 +46,7 @@ final class SongPlayer {
         if reply.hasPrefix("Downloaded") {
             await load()
         }
-        message = reply.hasPrefix("Downloaded") ? reply : "Download failed"
+        message = reply
         report = reply
     }
 

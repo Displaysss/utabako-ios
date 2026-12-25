@@ -8,6 +8,7 @@ struct HomeView: View {
     @State private var python = "Python not started"
 
     var body: some View {
+        ScrollView {
         VStack(spacing: 14) {
             if let data = player.song.cover, let image = UIImage(data: data) {
                 Image(uiImage: image)
@@ -31,11 +32,14 @@ struct HomeView: View {
                 .autocorrectionDisabled()
             Button("Download") { Task { await player.download(link) } }
                 .disabled(link.isEmpty)
+            Button("Copy result") { UIPasteboard.general.string = player.message }
             Text(player.message).font(.footnote).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center)
         .buttonStyle(.borderedProminent)
         .padding()
+        .frame(maxWidth: .infinity)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.03, green: 0.08, blue: 0.11))
         .preferredColorScheme(.dark)
