@@ -2,13 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Page: CaseIterable {
-    case box, library, discover
+    case box, library, discover, settings
 
     var title: String {
         switch self {
         case .box: "Music box"
         case .library: "Library"
         case .discover: "Discover"
+        case .settings: "Settings"
         }
     }
 
@@ -17,6 +18,7 @@ enum Page: CaseIterable {
         case .box: "opticaldisc"
         case .library: "square.grid.2x2"
         case .discover: "sparkles"
+        case .settings: "gearshape"
         }
     }
 }
@@ -26,6 +28,7 @@ struct HomeView: View {
     @State private var page = Page.box
     @State private var picking = false
     @State private var list: SongFilter?
+    @AppStorage("textSize") private var textSize = "medium"
 
     var body: some View {
         VStack(spacing: 14) {
@@ -36,8 +39,11 @@ struct HomeView: View {
                 LibraryView(player: player, list: $list) { picking = true }
                 miniPlayer
             case .discover:
-                ContentUnavailableView("Discover", systemImage: "sparkles", description: Text("Mixes come later."))
+                DiscoverView(player: player)
                 miniPlayer
+            case .settings:
+                SettingsView(player: player, asTab: true)
+                    .padding(.horizontal, -20)
             }
             tabBar
         }
@@ -45,6 +51,7 @@ struct HomeView: View {
         .padding(.bottom, 8)
         .background { MusicBoxBackground() }
         .fontDesign(.rounded)
+        .dynamicTypeSize(textSize == "small" ? .medium : textSize == "large" ? .xLarge : .large)
         .preferredColorScheme(.dark)
         .sheet(item: $list) { filter in
             SongList(player: player, filter: filter)
@@ -75,7 +82,9 @@ struct HomeView: View {
 
     private var tabBar: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 0) {
+            ScrollViewReader { bar in
+                ScrollView(.horizontal) {
+                    HStack(spacing: 0) {
                 ForEach(Page.allCases, id: \.self) { item in
                     Button {
                         page = item
@@ -84,11 +93,20 @@ struct HomeView: View {
                             Image(systemName: item.symbol).font(.system(size: 20))
                             Text(item.title).font(.system(size: 11))
                         }
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .frame(width: 84)
+                        .frame(minHeight: 52)
                         .foregroundStyle(page == item ? Theme.accent : Theme.soft)
                         .background(.white.opacity(page == item ? 0.16 : 0), in: .rect(cornerRadius: 16))
                         .contentShape(.rect)
                     }
+                    .id(item)
+                }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                .clipShape(.rect(cornerRadius: 16))
+                .onChange(of: page) { _, chosen in
+                    withAnimation { bar.scrollTo(chosen) }
                 }
             }
             .padding(4)

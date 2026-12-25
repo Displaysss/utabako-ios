@@ -3,22 +3,18 @@ import SwiftUI
 struct MusicBoxView: View {
     let player: SongPlayer
     let addSongs: () -> Void
+    @State private var side: CGFloat = 264
+    @State private var styling = false
+    @AppStorage("lyrics") private var shown = "both"
 
     var body: some View {
         VStack(spacing: 18) {
             HStack {
                 Text("Music box").font(.system(size: 32, weight: .bold, design: .rounded))
                 Spacer()
-                Menu {
-                    Button("Add songs", systemImage: "plus", action: addSongs)
-                    Button("Start Lock Screen activity", systemImage: "lock") { player.startActivity() }
-                    Button("Stop activity", systemImage: "xmark") { Task { await DemoActivity.stop() } }
-                } label: {
-                    Image(systemName: "gearshape").foregroundStyle(.white).frame(width: 44, height: 44)
-                }
-                .glassEffect(in: .rect(cornerRadius: 17))
+                SquareButton(symbol: "gearshape", label: "Settings") { styling = true }
             }
-            Sleeve(data: player.song.cover, progress: player.duration > 0 ? player.position / player.duration : 0, size: 264)
+            Sleeve(data: player.song.cover, progress: player.duration > 0 ? player.position / player.duration : 0, size: side)
                 .gesture(DragGesture(minimumDistance: 10).onChanged { seek(to: $0.location) })
             HStack {
                 VStack(alignment: .leading) {
@@ -40,11 +36,14 @@ struct MusicBoxView: View {
             }
             Spacer(minLength: 0)
         }
+        .sheet(isPresented: $styling) { SettingsView(player: player) }
+        // The design is 350 points wide inside its margins, with a 264 point cover.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { side = $0 * 264 / 350 }
     }
 
     /// Dragging around the ring seeks, clockwise from the top.
     private func seek(to point: CGPoint) {
-        let turn = atan2(point.x - 132, 132 - point.y) / (2 * .pi)
+        let turn = atan2(point.x - side / 2, side / 2 - point.y) / (2 * .pi)
         player.seek(to: (turn < 0 ? turn + 1 : turn) * player.duration)
     }
 
@@ -66,11 +65,16 @@ struct MusicBoxView: View {
 
     private func row(_ lyric: LyricLine?, active: Bool) -> some View {
         VStack(spacing: 0) {
-            Text(lyric?.line ?? " ")
-                .font(.system(size: active ? 19 : 15, weight: active ? .bold : .regular, design: .rounded))
-                .foregroundStyle(active ? Theme.accent : Theme.dim)
-            Text(lyric?.romaji ?? " ").font(.system(size: 12, weight: active ? .bold : .regular))
-                .foregroundStyle(active ? .white : Theme.dim)
+            if shown != "romaji" {
+                Text(lyric?.line ?? " ")
+                    .font(.system(size: active ? 19 : 15, weight: active ? .bold : .regular, design: .rounded))
+                    .foregroundStyle(active ? Theme.accent : Theme.dim)
+            }
+            if shown != "jp" {
+                Text(lyric?.romaji ?? " ")
+                    .font(.system(size: shown == "romaji" && active ? 19 : 12, weight: active ? .bold : .regular))
+                    .foregroundStyle(active ? (shown == "romaji" ? Theme.accent : .white) : Theme.dim)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.6)

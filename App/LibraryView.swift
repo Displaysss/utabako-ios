@@ -29,7 +29,7 @@ struct LibraryView: View {
                 Spacer()
                 SquareButton(symbol: "square.and.arrow.down", label: "Import from Files", action: addSongs)
             }
-            LazyVGrid(columns: [GridItem(spacing: 14), GridItem()], spacing: 14) {
+            LazyVGrid(columns: [GridItem(spacing: 14, alignment: .top), GridItem(alignment: .top)], spacing: 14) {
                 tile("Favourites", [0xFF78AA, 0x2B1B3D]) { list = .favourites }
                 tile("Recently added", [0x34D9C8, 0x0A0F1E]) { list = .recent }
                 tile("Playlists", [0x4F8CFF, 0x8F7BFF]) { showingPlaylists = true }
@@ -49,10 +49,11 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 6) {
                 RoundedRectangle(cornerRadius: 24)
                     .fill(LinearGradient(colors: colors.map(Theme.hex), startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .frame(height: 136)
-                Text(action == nil ? "\(title) · soon" : title).fontWeight(.semibold).foregroundStyle(.white)
+                    .aspectRatio(168.0 / 136.0, contentMode: .fit)
+                Text(title).font(.system(size: 16, weight: .semibold, design: .rounded)).foregroundStyle(.white).lineLimit(1)
             }
         }
+        .opacity(action == nil ? 0.55 : 1)
     }
 }
 

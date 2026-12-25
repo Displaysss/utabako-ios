@@ -23,11 +23,20 @@ struct SongInfo: Sendable {
             default: break
             }
         }
-        info.lines = parse(try await asset.load(.lyrics) ?? "")
+        var timed = try? String(contentsOf: timingFile(for: url.lastPathComponent), encoding: .utf8)
+        if timed == nil {
+            timed = try await asset.load(.lyrics)
+        }
+        info.lines = parse(timed ?? "")
         return info
     }
 
-    private static func parse(_ text: String) -> [LyricLine] {
+    /// Timing made by tapping is kept beside the song and wins over the file's own.
+    static func timingFile(for song: String) -> URL {
+        URL.documentsDirectory.appending(path: song + ".lrc")
+    }
+
+    static func parse(_ text: String) -> [LyricLine] {
         var found: [Double: LyricLine] = [:]
         for row in text.split(whereSeparator: \.isNewline) {
             guard row.hasPrefix("["), let close = row.firstIndex(of: "]") else { continue }

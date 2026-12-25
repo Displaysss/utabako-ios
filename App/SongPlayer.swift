@@ -14,10 +14,14 @@ final class SongPlayer {
     private(set) var duration = 0.0
     private(set) var favorites = Set(UserDefaults.standard.stringArray(forKey: "favorites") ?? [])
     private(set) var fileName = ""
+    private(set) var sleepMinutes = 0
+    @ObservationIgnored var autoAdvance = true
+    @ObservationIgnored private var sleepEnd: Date?
     @ObservationIgnored private var audio: AVAudioPlayer?
     @ObservationIgnored private var files: [URL] = []
     @ObservationIgnored private var index = 0
     @ObservationIgnored private var queue: [String]?
+    @ObservationIgnored private var counted = false
     @ObservationIgnored private var cover: Data?
     @ObservationIgnored private var upNextCover: Data?
     @ObservationIgnored private var sent: PlaybackAttributes.ContentState?
@@ -112,15 +116,41 @@ final class SongPlayer {
         }
     }
 
+    func reloadLyrics() async {
+        guard files.indices.contains(index) else { return }
+        do {
+            song.lines = try await SongInfo.read(files[index]).lines
+            current = LyricLine(time: -1)
+        } catch {
+            message = "Could not reload lyrics: \(error.localizedDescription)"
+        }
+    }
+
+    func setSleep(_ minutes: Int) {
+        sleepMinutes = minutes
+        sleepEnd = minutes > 0 ? Date().addingTimeInterval(Double(minutes) * 60) : nil
+    }
+
     func follow() async {
         while !Task.isCancelled {
+            if let end = sleepEnd, Date() >= end {
+                setSleep(0)
+                if isPlaying {
+                    toggle()
+                }
+            }
             if let audio {
-                if wantsPlay && !audio.isPlaying && audio.currentTime == 0 {
+                if autoAdvance && wantsPlay && !audio.isPlaying && audio.currentTime == 0 {
                     await skip(1)
                 } else {
                     isPlaying = audio.isPlaying
                     position = audio.currentTime
-                    let next = song.lines.last { $0.time <= audio.currentTime + 0.3 } ?? LyricLine(time: 0)
+                    // A listen counts after 30 seconds.
+                    if !counted && audio.isPlaying && audio.currentTime >= 30 {
+                        counted = true
+                        PlayHistory.add(fileName)
+                    }
+                    let next = song.lines.last { $0.time <= audio.currentTime + 0.3 + UserDefaults.standard.double(forKey: "offset") } ?? LyricLine(time: 0)
                     if next.time != current.time {
                         current = next
                         refresh()
@@ -222,7 +252,7 @@ final class SongPlayer {
         }
     }
 
-    private func allSongs() -> [URL] {
+    func allSongs() -> [URL] {
         let found = (try? FileManager.default.contentsOfDirectory(at: .documentsDirectory, includingPropertiesForKeys: nil)) ?? []
         return found
             .filter { ["m4a", "mp3", "aac", "wav"].contains($0.pathExtension.lowercased()) }
@@ -248,6 +278,7 @@ final class SongPlayer {
             audio = try AVAudioPlayer(contentsOf: files[index])
             duration = audio?.duration ?? 0
             fileName = files[index].lastPathComponent
+            counted = false
             position = 0
             current = LyricLine(time: 0)
             cover = thumbnail(song.cover, side: 64, limit: 1500)

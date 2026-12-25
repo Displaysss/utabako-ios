@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Theme {
-    static let accent = Color(red: 52 / 255, green: 217 / 255, blue: 200 / 255)
+    @MainActor static var accent: Color { ThemeStore.shared.color }
     static let ink = Color(red: 8 / 255, green: 21 / 255, blue: 28 / 255)
     static let soft = Color(red: 185 / 255, green: 198 / 255, blue: 202 / 255)
     static let dim = Color(red: 143 / 255, green: 163 / 255, blue: 169 / 255)
