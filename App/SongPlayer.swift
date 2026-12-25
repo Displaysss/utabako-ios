@@ -7,7 +7,8 @@ final class SongPlayer {
     private(set) var current = LyricLine(time: 0)
     private(set) var isPlaying = false
     private(set) var message = "Choose your song file"
-    var report: String?
+    private(set) var position = 0.0
+    private(set) var duration = 0.0
     @ObservationIgnored private var audio: AVAudioPlayer?
     @ObservationIgnored private var sent = ""
     private let saved = URL.documentsDirectory.appending(path: "test.m4a")
@@ -36,18 +37,11 @@ final class SongPlayer {
         }
     }
 
-    func download(_ address: String) async {
-        message = "Downloading..."
-        audio?.stop()
-        isPlaying = false
-        await DemoActivity.stop()
-        let target = saved
-        let reply = await Task.detached { PythonHost.download(address, to: target) }.value
-        if reply.hasPrefix("Downloaded") {
-            await load()
-        }
-        message = reply
-        report = reply
+    func seek(to time: Double) {
+        guard let audio else { return }
+        audio.currentTime = min(max(time, 0), audio.duration)
+        position = audio.currentTime
+        publish()
     }
 
     func toggle() {
@@ -97,6 +91,8 @@ final class SongPlayer {
         while !Task.isCancelled {
             if let audio {
                 isPlaying = audio.isPlaying
+                position = audio.currentTime
+                duration = audio.duration
                 let next = song.lines.last { $0.time <= audio.currentTime + 0.3 } ?? LyricLine(time: 0)
                 if next.time != current.time {
                     current = next

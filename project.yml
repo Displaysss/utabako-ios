@@ -1,8 +1,5 @@
 name: Utabako
 options:
-  preGenCommand: test -d Python.xcframework || curl -fsSL https://github.com/beeware/Python-Apple-support/releases/download/3.14-b14/Python-3.14-iOS-support.b14.tar.gz | tar -xz
-    && python3 -m pip install --break-system-packages --no-deps --target app_packages yt-dlp==2026.12.6 certifi==2025.11.12 yt-dlp-apple-webkit-jsi==0.1.1
-    && python3 -m pip install --break-system-packages --no-deps --target app_packages $(grep -ho 'yt-dlp-ejs==[0-9.]*' app_packages/yt_dlp-*.dist-info/METADATA | head -1)
   deploymentTarget:
     iOS: "26.0"
 settings:
@@ -17,23 +14,10 @@ targets:
     platform: iOS
     sources:
       - path: App
-        excludes: [Info.plist]
+        excludes: [Info.plist, PythonHost.swift, Utabako-Bridging-Header.h]
       - Shared
-      - path: app_packages
-        type: folder
-        buildPhase: resources
     dependencies:
       - target: UtabakoActivity
-      - framework: Python.xcframework
-        embed: true
-    postBuildScripts:
-      - name: Install Python
-        basedOnDependencyAnalysis: false
-        script: |
-          set -e
-          export EXPANDED_CODE_SIGN_IDENTITY=-
-          source "$PROJECT_DIR/Python.xcframework/build/utils.sh"
-          install_python Python.xcframework
     info:
       path: App/Info.plist
       properties:
@@ -42,14 +26,13 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
         UIBackgroundModes: [audio]
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.displaysss.utabako
-        ENABLE_USER_SCRIPT_SANDBOXING: NO
-        HEADER_SEARCH_PATHS: $(inherited) $(BUILT_PRODUCTS_DIR)/Python.framework/Headers
-        SWIFT_OBJC_BRIDGING_HEADER: App/Utabako-Bridging-Header.h
   UtabakoActivity:
     type: app-extension
     platform: iOS
