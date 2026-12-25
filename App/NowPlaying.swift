@@ -5,13 +5,17 @@ import UIKit
 enum NowPlaying {
     private static var connected = false
 
-    static func connect(toggle: @escaping @MainActor @Sendable () -> Void) {
+    static func connect(perform: @escaping @MainActor @Sendable (String) async -> Void) {
         guard !connected else { return }
         connected = true
         let center = MPRemoteCommandCenter.shared()
-        for command in [center.playCommand, center.pauseCommand, center.togglePlayPauseCommand] {
+        let commands = [
+            (center.playCommand, "toggle"), (center.pauseCommand, "toggle"), (center.togglePlayPauseCommand, "toggle"),
+            (center.nextTrackCommand, "next"), (center.previousTrackCommand, "previous")
+        ]
+        for (command, action) in commands {
             command.addTarget { @Sendable _ in
-                Task { @MainActor in toggle() }
+                Task { @MainActor in await perform(action) }
                 return .success
             }
         }

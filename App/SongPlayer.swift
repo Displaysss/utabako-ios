@@ -1,86 +1,108 @@
 import AVFoundation
 import Observation
+import UIKit
 
 @MainActor @Observable
 final class SongPlayer {
+    static let shared = SongPlayer()
+
     private(set) var song = SongInfo()
     private(set) var current = LyricLine(time: 0)
     private(set) var isPlaying = false
-    private(set) var message = "Choose your song file"
+    private(set) var message = "Add songs from the menu"
     private(set) var position = 0.0
     private(set) var duration = 0.0
     @ObservationIgnored private var audio: AVAudioPlayer?
-    @ObservationIgnored private var sent = ""
-    private let saved = URL.documentsDirectory.appending(path: "test.m4a")
+    @ObservationIgnored private var files: [URL] = []
+    @ObservationIgnored private var index = 0
+    @ObservationIgnored private var cover: Data?
+    @ObservationIgnored private var upNextCover: Data?
+    @ObservationIgnored private var sent: PlaybackAttributes.ContentState?
+    @ObservationIgnored private var wantsPlay = false
 
     func restore() async {
-        if FileManager.default.fileExists(atPath: saved.path) {
-            await load()
-        }
+        guard audio == nil else { return }
+        scan()
+        await load()
     }
 
-    func importSong(_ result: Result<URL, any Error>) async {
+    func importSongs(_ result: Result<[URL], any Error>) async {
         do {
-            let url = try result.get()
-            let access = url.startAccessingSecurityScopedResource()
-            defer {
-                if access { url.stopAccessingSecurityScopedResource() }
+            for url in try result.get() {
+                let access = url.startAccessingSecurityScopedResource()
+                defer {
+                    if access { url.stopAccessingSecurityScopedResource() }
+                }
+                let target = URL.documentsDirectory.appending(path: url.lastPathComponent)
+                try Data(contentsOf: url).write(to: target, options: .atomic)
             }
-            let data = try Data(contentsOf: url)
-            audio?.stop()
-            await DemoActivity.stop()
-            isPlaying = false
-            try data.write(to: saved, options: .atomic)
-            await load()
+            scan()
+            if audio == nil {
+                await load()
+            } else {
+                await loadUpNext()
+                refresh()
+            }
         } catch {
             message = "Import failed: \(error.localizedDescription)"
         }
     }
 
-    func seek(to time: Double) {
-        guard let audio else { return }
-        audio.currentTime = min(max(time, 0), audio.duration)
-        position = audio.currentTime
-        publish()
+    func perform(_ action: String) async {
+        await restore()
+        switch action {
+        case "next": await skip(1)
+        case "previous": await skip(-1)
+        default: toggle()
+        }
+        if let sent {
+            await DemoActivity.show(sent)
+        }
+    }
+
+    func skip(_ step: Int) async {
+        guard !files.isEmpty else { return }
+        let resume = wantsPlay
+        audio?.stop()
+        index = (index + step + files.count) % files.count
+        await load()
+        if resume {
+            toggle()
+        }
     }
 
     func toggle() {
         guard let audio else { return }
         if audio.isPlaying {
             audio.pause()
-            isPlaying = false
-            publish()
-            return
+            wantsPlay = false
+        } else {
+            do {
+                try AVAudioSession.sharedInstance().setCategory(.playback)
+                try AVAudioSession.sharedInstance().setActive(true)
+                wantsPlay = audio.play()
+            } catch {
+                message = "Could not play: \(error.localizedDescription)"
+            }
+            NowPlaying.connect { action in await SongPlayer.shared.perform(action) }
         }
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback)
-            try AVAudioSession.sharedInstance().setActive(true)
-            isPlaying = audio.play()
-            NowPlaying.connect { [weak self] in self?.toggle() }
-            publish()
-        } catch {
-            message = "Could not play: \(error.localizedDescription)"
-        }
+        isPlaying = audio.isPlaying
+        refresh()
     }
 
-    /// Two lines per update, so iOS gets half as many updates.
-    private func page() -> (line: String, romaji: String, next: String) {
-        let lines = song.lines
-        guard let index = lines.lastIndex(where: { $0.time == current.time }) else {
-            return (current.line, current.romaji, "")
-        }
-        let first = index - index % 2
-        let second = first + 1 < lines.count ? lines[first + 1].line : ""
-        return (lines[first].line, lines[first].romaji, second)
+    func seek(to time: Double) {
+        guard let audio else { return }
+        audio.currentTime = min(max(time, 0), audio.duration)
+        position = audio.currentTime
+        refresh()
     }
 
     func startActivity() {
         Task {
             do {
-                let now = page()
-                try await DemoActivity.start(title: song.title, line: now.line, romaji: now.romaji, next: now.next)
-                sent = now.line + now.next
-                message = "Activity started. Lock the phone."
+                let now = state()
+                try await DemoActivity.start(now)
+                sent = now
             } catch {
                 message = "Could not start: \(error.localizedDescription)"
             }
@@ -90,17 +112,15 @@ final class SongPlayer {
     func follow() async {
         while !Task.isCancelled {
             if let audio {
-                isPlaying = audio.isPlaying
-                position = audio.currentTime
-                duration = audio.duration
-                let next = song.lines.last { $0.time <= audio.currentTime + 0.3 } ?? LyricLine(time: 0)
-                if next.time != current.time {
-                    current = next
-                    publish()
-                    let now = page()
-                    if now.line + now.next != sent {
-                        sent = now.line + now.next
-                        Task { await DemoActivity.show(line: now.line, romaji: now.romaji, next: now.next) }
+                if wantsPlay && !audio.isPlaying && audio.currentTime == 0 {
+                    await skip(1)
+                } else {
+                    isPlaying = audio.isPlaying
+                    position = audio.currentTime
+                    let next = song.lines.last { $0.time <= audio.currentTime + 0.3 } ?? LyricLine(time: 0)
+                    if next.time != current.time {
+                        current = next
+                        refresh()
                     }
                 }
             }
@@ -108,19 +128,76 @@ final class SongPlayer {
         }
     }
 
-    private func publish() {
+    private func state() -> PlaybackAttributes.ContentState {
+        var state = PlaybackAttributes.ContentState(title: song.title, isPlaying: isPlaying, cover: cover, upNextCover: upNextCover)
+        state.line = current.line
+        state.romaji = current.romaji
+        if let found = song.lines.lastIndex(where: { $0.time == current.time }) {
+            let first = found - found % 2
+            state.line = song.lines[first].line
+            state.romaji = song.lines[first].romaji
+            state.next = first + 1 < song.lines.count ? song.lines[first + 1].line : ""
+        }
+        return state
+    }
+
+    private func refresh() {
         guard let audio else { return }
         NowPlaying.show(song, current, elapsed: audio.currentTime, duration: audio.duration, playing: audio.isPlaying)
+        let now = state()
+        if now != sent {
+            sent = now
+            Task { await DemoActivity.show(now) }
+        }
+    }
+
+    private func scan() {
+        let found = (try? FileManager.default.contentsOfDirectory(at: .documentsDirectory, includingPropertiesForKeys: nil)) ?? []
+        files = found
+            .filter { ["m4a", "mp3", "aac", "wav"].contains($0.pathExtension.lowercased()) }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
 
     private func load() async {
+        guard files.indices.contains(index) else { return }
         do {
-            song = try await SongInfo.read(saved)
-            audio = try AVAudioPlayer(contentsOf: saved)
+            song = try await SongInfo.read(files[index])
+            if song.title == "Test song" {
+                song.title = files[index].deletingPathExtension().lastPathComponent
+            }
+            audio = try AVAudioPlayer(contentsOf: files[index])
+            duration = audio?.duration ?? 0
+            position = 0
             current = LyricLine(time: 0)
-            message = song.lines.isEmpty ? "No timed lyrics in this file" : "\(song.lines.count) timed lines"
+            cover = thumbnail(song.cover, side: 64, limit: 1500)
+            await loadUpNext()
+            refresh()
         } catch {
             message = "Could not read the song: \(error.localizedDescription)"
         }
+    }
+
+    private func loadUpNext() async {
+        upNextCover = nil
+        guard files.count > 1 else { return }
+        let info = try? await SongInfo.read(files[(index + 1) % files.count])
+        upNextCover = thumbnail(info?.cover, side: 32, limit: 500)
+    }
+
+    /// Live Activity data is capped at 4 KB, so covers are shrunk hard.
+    private func thumbnail(_ data: Data?, side: CGFloat, limit: Int) -> Data? {
+        guard let data, let image = UIImage(data: data) else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let size = CGSize(width: side, height: side)
+        let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        for quality in [0.6, 0.4, 0.25, 0.1, 0.01] {
+            if let jpeg = small.jpegData(compressionQuality: quality), jpeg.count <= limit {
+                return jpeg
+            }
+        }
+        return nil
     }
 }

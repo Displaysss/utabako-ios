@@ -1,11 +1,37 @@
 import ActivityKit
+import AppIntents
 
 struct PlaybackAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
-        var line: String
-        var romaji: String
-        var next: String
+        var title = ""
+        var line = ""
+        var romaji = ""
+        var next = ""
+        var isPlaying = false
+        var cover: Data?
+        var upNextCover: Data?
+    }
+}
+
+@MainActor
+enum PlaybackRemote {
+    static var handler: (@MainActor (String) async -> Void)?
+}
+
+struct PlaybackIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Control playback"
+
+    @Parameter(title: "Action") var action: String
+
+    init() {}
+
+    init(_ action: String) {
+        self.action = action
     }
 
-    var title: String
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        await PlaybackRemote.handler?(action)
+        return .result()
+    }
 }

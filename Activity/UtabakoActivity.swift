@@ -14,50 +14,88 @@ struct UtabakoActivityBundle: WidgetBundle {
 struct PlaybackActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PlaybackAttributes.self) { context in
-            HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 16).fill(teal.gradient).frame(width: 64, height: 64)
-                Lines(title: context.attributes.title, state: context.state)
-                Spacer()
+            VStack(spacing: 8) {
+                HStack(spacing: 12) {
+                    Cover(data: context.state.cover, size: 56, radius: 14)
+                    Lines(state: context.state)
+                    Spacer(minLength: 0)
+                }
+                Controls(isPlaying: context.state.isPlaying)
             }
-            .padding(16)
+            .padding(14)
             .activityBackgroundTint(Color(red: 0.05, green: 0.1, blue: 0.18))
             .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Circle().fill(teal.gradient).frame(width: 36, height: 36)
+                    Cover(data: context.state.cover, size: 40, radius: 20)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Circle().fill(.pink.gradient).frame(width: 36, height: 36)
+                    Cover(data: context.state.upNextCover, size: 32, radius: 16)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Lines(title: nil, state: context.state)
+                    VStack(spacing: 6) {
+                        Lines(state: context.state)
+                        Controls(isPlaying: context.state.isPlaying)
+                    }
                 }
             } compactLeading: {
-                Circle().fill(teal.gradient).frame(width: 24, height: 24)
+                Cover(data: context.state.cover, size: 24, radius: 12)
             } compactTrailing: {
-                Circle().fill(.pink.gradient).frame(width: 24, height: 24)
+                Cover(data: context.state.upNextCover, size: 24, radius: 12)
             } minimal: {
-                Circle().fill(teal.gradient).frame(width: 24, height: 24)
+                Cover(data: context.state.cover, size: 24, radius: 12)
             }
         }
     }
 }
 
+private struct Cover: View {
+    let data: Data?
+    let size: CGFloat
+    let radius: CGFloat
+
+    var body: some View {
+        Group {
+            if let data, let image = UIImage(data: data) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                Rectangle().fill(teal.gradient)
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(.rect(cornerRadius: radius))
+    }
+}
+
 private struct Lines: View {
-    let title: String?
     let state: PlaybackAttributes.ContentState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let title {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-            }
-            Text(state.line).font(.headline)
-            Text(state.romaji).font(.subheadline).foregroundStyle(teal)
-            Text(state.next).font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(state.line.isEmpty ? state.title : state.line).font(.headline)
+            Text(state.romaji).font(.caption).foregroundStyle(teal)
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.7)
+        .minimumScaleFactor(0.6)
+    }
+}
+
+private struct Controls: View {
+    let isPlaying: Bool
+
+    var body: some View {
+        HStack(spacing: 36) {
+            button("backward.fill", "previous")
+            button(isPlaying ? "pause.fill" : "play.fill", "toggle")
+            button("forward.fill", "next")
+        }
+    }
+
+    private func button(_ symbol: String, _ action: String) -> some View {
+        Button(intent: PlaybackIntent(action)) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(.white).frame(width: 44, height: 30)
+        }
+        .buttonStyle(.plain)
     }
 }

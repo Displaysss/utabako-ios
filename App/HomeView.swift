@@ -5,7 +5,7 @@ private let teal = Color(red: 0.2, green: 0.85, blue: 0.78)
 private let ink = Color(red: 0.03, green: 0.08, blue: 0.11)
 
 struct HomeView: View {
-    @State private var player = SongPlayer()
+    @State private var player = SongPlayer.shared
     @State private var picking = false
 
     var body: some View {
@@ -34,8 +34,8 @@ struct HomeView: View {
             .ignoresSafeArea()
         }
         .preferredColorScheme(.dark)
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio]) { result in
-            Task { await player.importSong(result) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
+            Task { await player.importSongs(result) }
         }
         .task {
             await player.restore()
@@ -48,7 +48,7 @@ struct HomeView: View {
             Text("Music box").font(.largeTitle.bold())
             Spacer()
             Menu {
-                Button("Choose song", systemImage: "music.note") { picking = true }
+                Button("Add songs", systemImage: "music.note") { picking = true }
                 Button("Start Lock Screen activity", systemImage: "lock") { player.startActivity() }
                 Button("Stop activity", systemImage: "xmark") { Task { await DemoActivity.stop() } }
             } label: {
@@ -110,9 +110,9 @@ struct HomeView: View {
 
     private var controls: some View {
         HStack(spacing: 28) {
-            control("gobackward.10", size: 56) { player.seek(to: player.position - 10) }
+            control("backward.fill", size: 56) { Task { await player.skip(-1) } }
             control(player.isPlaying ? "pause.fill" : "play.fill", size: 76) { player.toggle() }
-            control("goforward.10", size: 56) { player.seek(to: player.position + 10) }
+            control("forward.fill", size: 56) { Task { await player.skip(1) } }
         }
     }
 

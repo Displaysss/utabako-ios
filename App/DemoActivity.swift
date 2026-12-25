@@ -1,18 +1,14 @@
 import ActivityKit
 
 enum DemoActivity {
-    static func content(_ line: String, _ romaji: String, _ next: String) -> ActivityContent<PlaybackAttributes.ContentState> {
-        ActivityContent(state: .init(line: line, romaji: romaji, next: next), staleDate: nil)
-    }
-
-    static func start(title: String, line: String, romaji: String, next: String) async throws {
+    static func start(_ state: PlaybackAttributes.ContentState) async throws {
         await stop()
-        _ = try Activity.request(attributes: PlaybackAttributes(title: title), content: content(line, romaji, next))
+        _ = try Activity.request(attributes: PlaybackAttributes(), content: ActivityContent(state: state, staleDate: nil))
     }
 
-    static func show(line: String, romaji: String, next: String) async {
+    static func show(_ state: PlaybackAttributes.ContentState) async {
         for activity in Activity<PlaybackAttributes>.activities {
-            await activity.update(content(line, romaji, next))
+            await activity.update(ActivityContent(state: state, staleDate: nil))
         }
     }
 
