@@ -131,6 +131,9 @@ final class SongPlayer {
         guard files.indices.contains(index) else { return }
         do {
             song = try await SongInfo.read(files[index])
+            if song.title == "Test song" {
+                song.title = files[index].deletingPathExtension().lastPathComponent
+            }
             refresh()
         } catch {
             message = "Could not reload the song: \(error.localizedDescription)"
@@ -257,6 +260,7 @@ final class SongPlayer {
             message = "Could not delete: \(error.localizedDescription)"
             return
         }
+        try? FileManager.default.removeItem(at: SongInfo.tagsFile(for: url.lastPathComponent))
         scan()
         if wasCurrent {
             audio?.stop()

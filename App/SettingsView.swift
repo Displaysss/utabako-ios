@@ -14,51 +14,18 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Group {
-                Section("This song") {
-                    MVClipRows(player: player)
-                    Toggle("MV loop", isOn: $showClip)
+            ScrollView {
+                VStack(spacing: 18) {
+                    thisSong
+                    look
+                    playback
+                    lyricsOptions
+                    lockScreen
+                    storage
                 }
-                Section("Look") {
-                    NavigationLink("Colour") { AppearanceView() }
-                    Picker("Text size", selection: $textSize) {
-                        Text("Small").tag("small")
-                        Text("Medium").tag("medium")
-                        Text("Large").tag("large")
-                    }
-                }
-                Section("Playback") {
-                    Picker("Sleep timer", selection: Binding(get: { player.sleepMinutes }, set: { player.setSleep($0) })) {
-                        ForEach([0, 15, 30, 45, 60], id: \.self) { minutes in
-                            Text(minutes == 0 ? "Off" : "\(minutes) min").tag(minutes)
-                        }
-                    }
-                }
-                Section("Lyrics") {
-                    NavigationLink("Tap to sync this song") { SyncView(player: player) }
-                    Picker("Lyrics shown", selection: $lyrics) {
-                        Text("JP + romaji").tag("both")
-                        Text("JP").tag("jp")
-                        Text("Romaji").tag("romaji")
-                    }
-                    Stepper(value: $offset, in: -3...3, step: 0.1) {
-                        LabeledContent("Lyrics earlier by", value: String(format: "%.1f s", offset))
-                    }
-                }
-                Section("Lock Screen") {
-                    Button("Start activity") { player.startActivity() }
-                    Button("Stop activity") { Task { await DemoActivity.stop() } }
-                }
-                Section("Songs and storage") {
-                    Button("Add songs") { picking = true }
-                    LabeledContent("Storage used", value: used)
-                    LabeledContent("Use my PC", value: "Coming last")
-                }
-                }
-                .listRowBackground(Rectangle().fill(.ultraThinMaterial))
+                .padding(20)
             }
-            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
             .background { MusicBoxBackground() }
             .navigationTitle("Settings")
             .toolbar {
@@ -76,6 +43,124 @@ struct SettingsView: View {
         }
         .fontDesign(.rounded)
         .tint(Theme.accent)
+    }
+
+    private var thisSong: some View {
+        card("This song") {
+            link("Edit tags") { EditTagsView(player: player) }
+            MVClipRows(player: player)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            Toggle("MV loop", isOn: $showClip)
+                .frame(minHeight: 44)
+        }
+    }
+
+    private var look: some View {
+        card("Look") {
+            link("Colour") { AppearanceView() }
+            choice("Text size") {
+                Picker("Text size", selection: $textSize) {
+                    Text("Small").tag("small")
+                    Text("Medium").tag("medium")
+                    Text("Large").tag("large")
+                }
+            }
+        }
+    }
+
+    private var playback: some View {
+        card("Playback") {
+            choice("Sleep timer") {
+                Picker("Sleep timer", selection: Binding(get: { player.sleepMinutes }, set: { player.setSleep($0) })) {
+                    ForEach([0, 15, 30, 45, 60], id: \.self) { minutes in
+                        Text(minutes == 0 ? "Off" : "\(minutes) min").tag(minutes)
+                    }
+                }
+            }
+        }
+    }
+
+    private var lyricsOptions: some View {
+        card("Lyrics") {
+            link("Tap to sync this song") { SyncView(player: player) }
+            choice("Lyrics shown") {
+                Picker("Lyrics shown", selection: $lyrics) {
+                    Text("JP + romaji").tag("both")
+                    Text("JP").tag("jp")
+                    Text("Romaji").tag("romaji")
+                }
+            }
+            Stepper(value: $offset, in: -3...3, step: 0.1) {
+                Text("Lyrics earlier by \(String(format: "%.1f s", offset))")
+            }
+            .frame(minHeight: 44)
+        }
+    }
+
+    private var lockScreen: some View {
+        card("Lock Screen") {
+            action("Start activity") { player.startActivity() }
+            action("Stop activity") { Task { await DemoActivity.stop() } }
+        }
+    }
+
+    private var storage: some View {
+        card("Songs and storage") {
+            action("Add songs") { picking = true }
+            info("Storage used", used)
+            info("Use my PC", "Coming last")
+        }
+    }
+
+    private func card(_ title: String, @ViewBuilder rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline).foregroundStyle(Theme.soft).padding(.leading, 8)
+            VStack(spacing: 4) {
+                rows()
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .glassEffect(in: .rect(cornerRadius: 22))
+        }
+    }
+
+    private func link(_ title: String, @ViewBuilder to destination: () -> some View) -> some View {
+        NavigationLink(destination: destination()) {
+            HStack {
+                Text(title).foregroundStyle(.white)
+                Spacer()
+                Image(systemName: "chevron.right").foregroundStyle(Theme.soft)
+            }
+            .frame(minHeight: 44)
+            .contentShape(.rect)
+        }
+    }
+
+    private func choice(_ title: String, @ViewBuilder picker: () -> some View) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            picker().pickerStyle(.menu).labelsHidden()
+        }
+        .frame(minHeight: 44)
+    }
+
+    private func action(_ title: String, run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            Text(title)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+        }
+    }
+
+    private func info(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(value).foregroundStyle(Theme.soft)
+        }
+        .frame(minHeight: 44)
     }
 
     private func measure() {

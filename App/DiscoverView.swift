@@ -55,6 +55,7 @@ struct Mix: Identifiable {
 struct DiscoverView: View {
     let player: SongPlayer
     @State private var mixes: [Mix] = []
+    @State private var opened: Mix?
 
     var body: some View {
         VStack(spacing: 18) {
@@ -73,11 +74,14 @@ struct DiscoverView: View {
         .onAppear {
             mixes = Mix.build(from: player.allSongs(), plays: PlayHistory.all)
         }
+        .sheet(item: $opened) { mix in
+            MixDetail(player: player, mix: mix)
+        }
     }
 
     private func tile(_ mix: Mix) -> some View {
         Button {
-            Task { await player.play(queue: mix.songs) }
+            opened = mix
         } label: {
             VStack(alignment: .leading) {
                 Spacer()
@@ -93,5 +97,55 @@ struct DiscoverView: View {
         }
         .disabled(mix.songs.isEmpty)
         .opacity(mix.songs.isEmpty ? 0.5 : 1)
+    }
+}
+
+struct MixDetail: View {
+    let player: SongPlayer
+    let mix: Mix
+    @Environment(\.dismiss) private var dismiss
+    @State private var tracks: [Track] = []
+    @State private var query = ""
+
+    private var songs: [Track] {
+        mix.songs.compactMap { url in tracks.first { $0.id.lastPathComponent == url.lastPathComponent } }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                HStack(spacing: 16) {
+                    Button("Play", systemImage: "play.fill") { play(songs.map(\.id)) }
+                        .buttonStyle(.glassProminent).tint(Theme.accent)
+                    Button("Shuffle", systemImage: "shuffle") { play(songs.map(\.id).shuffled()) }
+                        .buttonStyle(.glass)
+                }
+                .frame(maxWidth: .infinity)
+                .listRowBackground(Color.clear)
+                ForEach(songs.filter { query.isEmpty || $0.title.localizedStandardContains(query) }) { track in
+                    Button {
+                        let all = songs.map(\.id)
+                        let start = all.firstIndex(of: track.id) ?? 0
+                        play(Array(all[start...] + all[..<start]))
+                    } label: {
+                        TrackRow(track: track)
+                    }
+                    .listRowBackground(Color.white.opacity(0.1))
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background { MusicBoxBackground() }
+            .navigationTitle(mix.name)
+            .searchable(text: $query, prompt: "Search this mix")
+            .toolbar {
+                Button("Done") { dismiss() }
+            }
+            .task { tracks = await player.tracks() }
+        }
+        .fontDesign(.rounded)
+    }
+
+    private func play(_ urls: [URL]) {
+        Task { await player.play(queue: urls) }
     }
 }

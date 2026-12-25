@@ -6,9 +6,17 @@ struct LyricLine: Sendable {
     var romaji = ""
 }
 
+/// Tags changed in the app. They are kept beside the song, which stays untouched.
+struct TagEdit: Codable {
+    var title = ""
+    var artist = ""
+    var album = ""
+}
+
 struct SongInfo: Sendable {
     var title = "Test song"
     var artist = ""
+    var album = ""
     var cover: Data?
     var lines: [LyricLine] = []
 
@@ -19,6 +27,7 @@ struct SongInfo: Sendable {
             switch item.commonKey {
             case .commonKeyTitle: info.title = try await item.load(.stringValue) ?? info.title
             case .commonKeyArtist: info.artist = try await item.load(.stringValue) ?? ""
+            case .commonKeyAlbumName: info.album = try await item.load(.stringValue) ?? ""
             case .commonKeyArtwork: info.cover = try await item.load(.dataValue)
             default: break
             }
@@ -28,12 +37,20 @@ struct SongInfo: Sendable {
             timed = try await asset.load(.lyrics)
         }
         info.lines = parse(timed ?? "")
+        if let data = try? Data(contentsOf: tagsFile(for: url.lastPathComponent)),
+           let edit = try? JSONDecoder().decode(TagEdit.self, from: data) {
+            (info.title, info.artist, info.album) = (edit.title, edit.artist, edit.album)
+        }
         return info
     }
 
     /// Timing made by tapping is kept beside the song and wins over the file's own.
     static func timingFile(for song: String) -> URL {
         URL.documentsDirectory.appending(path: song + ".lrc")
+    }
+
+    static func tagsFile(for song: String) -> URL {
+        URL.documentsDirectory.appending(path: song + ".tags.json")
     }
 
     static func parse(_ text: String) -> [LyricLine] {

@@ -35,6 +35,9 @@ struct MusicBoxView: View {
                     player.toggleFavorite()
                 }
             }
+            if player.video != nil && showClip {
+                seekBar
+            }
             karaoke
             HStack(spacing: 28) {
                 SquareButton(symbol: "backward.fill", label: "Previous", size: 56) { Task { await player.skip(-1) } }
@@ -54,6 +57,30 @@ struct MusicBoxView: View {
     private func seek(to point: CGPoint) {
         let turn = atan2(point.x - side / 2, side / 2 - point.y) / (2 * .pi)
         player.seek(to: (turn < 0 ? turn + 1 : turn) * player.duration)
+    }
+
+    /// The clip hides the cover ring, so it gets a bar to seek with.
+    private var seekBar: some View {
+        let done = player.duration > 0 ? player.position / player.duration : 0
+        return GeometryReader { area in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.14))
+                Capsule().fill(Theme.accent).frame(width: area.size.width * done)
+            }
+            .frame(height: 6)
+            .frame(maxHeight: .infinity)
+            .contentShape(.rect)
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                player.seek(to: drag.location.x / area.size.width * player.duration)
+            })
+        }
+        .frame(height: 28)
+        .accessibilityElement()
+        .accessibilityLabel("Position")
+        .accessibilityValue("\(Int(done * 100)) percent")
+        .accessibilityAdjustableAction { direction in
+            player.seek(to: player.position + (direction == .increment ? 10 : -10))
+        }
     }
 
     private var karaoke: some View {
