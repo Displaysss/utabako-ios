@@ -128,6 +128,50 @@ final class SongPlayer {
         }
     }
 
+    func tracks() async -> [Track] {
+        scan()
+        var list: [Track] = []
+        for url in files {
+            let info = try? await SongInfo.read(url)
+            let name = url.deletingPathExtension().lastPathComponent
+            let title = info.map { $0.title == "Test song" ? name : $0.title } ?? name
+            list.append(Track(id: url, title: title, artist: info?.artist ?? "", art: thumbnail(info?.cover, side: 96, limit: 8000)))
+        }
+        return list
+    }
+
+    func play(_ url: URL) async {
+        guard let found = files.firstIndex(of: url) else { return }
+        audio?.stop()
+        index = found
+        await load()
+        toggle()
+    }
+
+    func delete(_ url: URL) async {
+        let wasCurrent = files.indices.contains(index) && files[index] == url
+        do {
+            try FileManager.default.removeItem(at: url)
+        } catch {
+            message = "Could not delete: \(error.localizedDescription)"
+            return
+        }
+        scan()
+        if wasCurrent {
+            audio?.stop()
+            audio = nil
+            wantsPlay = false
+            isPlaying = false
+            song = SongInfo()
+            current = LyricLine(time: 0)
+            position = 0
+            duration = 0
+            await load()
+        } else {
+            await loadUpNext()
+        }
+    }
+
     private func state() -> PlaybackAttributes.ContentState {
         var state = PlaybackAttributes.ContentState(title: song.title, isPlaying: isPlaying, cover: cover, upNextCover: upNextCover)
         state.line = current.line
@@ -152,10 +196,12 @@ final class SongPlayer {
     }
 
     private func scan() {
+        let playing = files.indices.contains(index) ? files[index] : nil
         let found = (try? FileManager.default.contentsOfDirectory(at: .documentsDirectory, includingPropertiesForKeys: nil)) ?? []
         files = found
             .filter { ["m4a", "mp3", "aac", "wav"].contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        index = playing.flatMap { files.firstIndex(of: $0) } ?? min(index, max(files.count - 1, 0))
     }
 
     private func load() async {

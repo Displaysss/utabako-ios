@@ -7,6 +7,7 @@ private let ink = Color(red: 0.03, green: 0.08, blue: 0.11)
 struct HomeView: View {
     @State private var player = SongPlayer.shared
     @State private var picking = false
+    @State private var browsing = false
 
     var body: some View {
         VStack(spacing: 18) {
@@ -34,6 +35,9 @@ struct HomeView: View {
             .ignoresSafeArea()
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $browsing) {
+            LibraryView(player: player)
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.audio], allowsMultipleSelection: true) { result in
             Task { await player.importSongs(result) }
         }
@@ -47,6 +51,13 @@ struct HomeView: View {
         HStack {
             Text("Music box").font(.largeTitle.bold())
             Spacer()
+            Button {
+                browsing = true
+            } label: {
+                Image(systemName: "music.note.list").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Library")
+            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
             Menu {
                 Button("Add songs", systemImage: "music.note") { picking = true }
                 Button("Start Lock Screen activity", systemImage: "lock") { player.startActivity() }
