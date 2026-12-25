@@ -41,6 +41,9 @@ struct SongInfo: Sendable {
            let edit = try? JSONDecoder().decode(TagEdit.self, from: data) {
             (info.title, info.artist, info.album) = (edit.title, edit.artist, edit.album)
         }
+        if let picked = try? Data(contentsOf: coverFile(for: url.lastPathComponent)) {
+            info.cover = picked
+        }
         return info
     }
 
@@ -51,6 +54,10 @@ struct SongInfo: Sendable {
 
     static func tagsFile(for song: String) -> URL {
         URL.documentsDirectory.appending(path: song + ".tags.json")
+    }
+
+    static func coverFile(for song: String) -> URL {
+        URL.documentsDirectory.appending(path: song + ".cover.jpg")
     }
 
     static func parse(_ text: String) -> [LyricLine] {

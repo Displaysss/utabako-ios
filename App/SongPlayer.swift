@@ -134,6 +134,7 @@ final class SongPlayer {
             if song.title == "Test song" {
                 song.title = files[index].deletingPathExtension().lastPathComponent
             }
+            cover = thumbnail(song.cover, side: 64, limit: 1500)
             refresh()
         } catch {
             message = "Could not reload the song: \(error.localizedDescription)"
@@ -261,6 +262,7 @@ final class SongPlayer {
             return
         }
         try? FileManager.default.removeItem(at: SongInfo.tagsFile(for: url.lastPathComponent))
+        try? FileManager.default.removeItem(at: SongInfo.coverFile(for: url.lastPathComponent))
         scan()
         if wasCurrent {
             audio?.stop()
