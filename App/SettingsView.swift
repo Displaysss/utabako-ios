@@ -17,7 +17,6 @@ struct SettingsView: View {
             Form {
                 Group {
                 Section("This song") {
-                    NavigationLink("Edit tags") { EditTagsView(player: player) }
                     MVClipRows(player: player)
                     Toggle("MV loop", isOn: $showClip)
                 }
