@@ -9,6 +9,13 @@ struct UtabakoActivityBundle: WidgetBundle {
     var body: some Widget {
         PlaybackActivity()
         NowWidget()
+        LyricsWidget()
+        BigCoverWidget()
+        QueueWidget()
+        MixesWidget()
+        LockSongWidget()
+        LockPlayWidget()
+        LockLyricWidget()
     }
 }
 
@@ -17,7 +24,7 @@ struct PlaybackActivity: Widget {
         ActivityConfiguration(for: PlaybackAttributes.self) { context in
             VStack(spacing: 8) {
                 HStack(spacing: 12) {
-                    Cover(data: context.state.cover, size: 56, radius: 14)
+                    IslandCover(data: context.state.cover, size: 56, radius: 14)
                     Lines(state: context.state)
                     Spacer(minLength: 0)
                 }
@@ -29,10 +36,10 @@ struct PlaybackActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Cover(data: context.state.cover, size: 40, radius: 20)
+                    IslandCover(data: context.state.cover, size: 40, radius: 20)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Cover(data: context.state.upNextCover, size: 32, radius: 16)
+                    IslandCover(data: context.state.upNextCover, size: 32, radius: 16)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 6) {
@@ -41,17 +48,17 @@ struct PlaybackActivity: Widget {
                     }
                 }
             } compactLeading: {
-                Cover(data: context.state.cover, size: 24, radius: 12)
+                IslandCover(data: context.state.cover, size: 24, radius: 12)
             } compactTrailing: {
-                Cover(data: context.state.upNextCover, size: 24, radius: 12)
+                IslandCover(data: context.state.upNextCover, size: 24, radius: 12)
             } minimal: {
-                Cover(data: context.state.cover, size: 24, radius: 12)
+                IslandCover(data: context.state.cover, size: 24, radius: 12)
             }
         }
     }
 }
 
-private struct Cover: View {
+private struct IslandCover: View {
     let data: Data?
     let size: CGFloat
     let radius: CGFloat

@@ -1,90 +1,93 @@
 import SwiftUI
 import WidgetKit
 
-struct NowEntry: TimelineEntry {
-    let date: Date
-    var reachable = true
-    var now: NowSnapshot?
-}
-
-struct NowProvider: TimelineProvider {
-    func placeholder(in context: Context) -> NowEntry {
-        NowEntry(date: .now, now: NowSnapshot(title: "Song title", artist: "Artist"))
-    }
-
-    func getSnapshot(in context: Context, completion: @escaping (NowEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : read())
-    }
-
-    func getTimeline(in context: Context, completion: @escaping (Timeline<NowEntry>) -> Void) {
-        completion(Timeline(entries: [read()], policy: .never))
-    }
-
-    private func read() -> NowEntry {
-        guard let file = NowSnapshot.file else { return NowEntry(date: .now, reachable: false) }
-        let now = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(NowSnapshot.self, from: $0) }
-        return NowEntry(date: .now, now: now)
-    }
-}
-
 struct NowWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "NowPlaying", provider: NowProvider()) { entry in
-            NowView(entry: entry)
-                .containerBackground(Color(red: 0.05, green: 0.1, blue: 0.18), for: .widget)
+            PlayerWidgetView(entry: entry)
         }
-        .configurationDisplayName("Now playing")
+        .configurationDisplayName("Player")
         .description("The song in your music box.")
-        .supportedFamilies([.systemSmall, .systemMedium])
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .contentMarginsDisabled()
     }
 }
 
-private struct NowView: View {
+private struct PlayerWidgetView: View {
     let entry: NowEntry
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        if let now = entry.now {
-            if family == .systemSmall {
-                VStack(alignment: .leading, spacing: 6) {
-                    cover(now.cover, size: 70)
-                    words(now)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            } else {
-                HStack(spacing: 14) {
-                    cover(now.cover, size: 110)
-                    words(now)
-                    Spacer(minLength: 0)
-                }
+        WithSong(entry: entry) { now in
+            switch family {
+            case .systemSmall: small(now)
+            case .systemMedium: medium(now)
+            default: large(now)
             }
-        } else {
-            Text(entry.reachable ? "Play a song in Utabako" : "This widget can't reach the app's data")
-                .font(.footnote)
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
+        }
+        .containerBackground(for: .widget) {
+            if family == .systemSmall, let now = entry.now {
+                Art(data: now.cover)
+            } else {
+                BoxBackground()
+            }
         }
     }
 
-    private func words(_ now: NowSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(now.title).font(.headline).foregroundStyle(.white).lineLimit(2)
-            Text(now.artist).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
-            Label(now.isPlaying ? "Playing" : "Paused", systemImage: now.isPlaying ? "play.fill" : "pause.fill")
-                .font(.caption2)
-                .foregroundStyle(Color(red: 0.2, green: 0.85, blue: 0.78))
+    private func small(_ now: NowSnapshot) -> some View {
+        VStack {
+            Spacer(minLength: 0)
+            HStack(spacing: 6) {
+                Names(now: now, size: 13)
+                Spacer(minLength: 0)
+                PlayButton(entry: entry, width: 44)
+            }
+            .padding(.leading, 10)
+            .padding([.vertical, .trailing], 6)
+            .background(widgetInk.opacity(0.74), in: .rect(cornerRadius: 18))
         }
+        .padding(9)
     }
 
-    private func cover(_ data: Data?, size: CGFloat) -> some View {
-        Group {
-            if let data, let image = UIImage(data: data) {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                Rectangle().fill(Color(red: 0.2, green: 0.85, blue: 0.78).gradient)
+    private func medium(_ now: NowSnapshot) -> some View {
+        HStack(spacing: 14) {
+            RingCover(entry: entry, size: 122)
+            VStack(alignment: .leading, spacing: 12) {
+                Names(now: now)
+                Transport(entry: entry, side: 42, spacing: 5)
             }
+            Spacer(minLength: 0)
         }
-        .frame(width: size, height: size)
-        .clipShape(.rect(cornerRadius: size * 0.25))
+        .padding(.horizontal, 14)
+    }
+
+    private func large(_ now: NowSnapshot) -> some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 14) {
+                RingCover(entry: entry, size: 92)
+                Names(now: now, size: 20)
+                Spacer(minLength: 0)
+            }
+            VStack(spacing: 8) {
+                around(-1)
+                SungLine(entry: entry, size: 21)
+                around(1)
+            }
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .modifier(GlassPanel(radius: 20))
+            Transport(entry: entry, side: 52, spacing: 16)
+        }
+        .padding(18)
+    }
+
+    private func around(_ step: Int) -> some View {
+        let line = entry.line(step)
+        let japanese = line?.line ?? ""
+        let text = entry.now?.shows == "romaji" || japanese.isEmpty ? line?.romaji ?? "" : japanese
+        return Text(text.isEmpty ? " " : text)
+            .font(.system(size: 15, design: .rounded))
+            .foregroundStyle(widgetSoft.opacity(0.75))
+            .lineLimit(1)
     }
 }

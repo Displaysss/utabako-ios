@@ -22,17 +22,27 @@ final class SongPlayer {
     @ObservationIgnored private var audio: AVAudioPlayer?
     @ObservationIgnored private var files: [URL] = []
     @ObservationIgnored private var index = 0
-    @ObservationIgnored private var queue: [String]?
+    @ObservationIgnored private var queue: [String]? {
+        didSet { UserDefaults.standard.set(queue, forKey: "queue") }
+    }
     @ObservationIgnored private var counted = false
     @ObservationIgnored private var cover: Data?
     @ObservationIgnored private var upNextCover: Data?
     @ObservationIgnored private var sent: PlaybackAttributes.ContentState?
     @ObservationIgnored private var wantsPlay = false
-    @ObservationIgnored private var widgetShows = NowSnapshot()
+    @ObservationIgnored private var upNext: [NowSnapshot.Song] = []
+    @ObservationIgnored private var following = false
 
     func restore() async {
         guard audio == nil else { return }
+        queue = UserDefaults.standard.stringArray(forKey: "queue")
         scan()
+        if files.isEmpty {
+            queue = nil
+            scan()
+        }
+        let last = UserDefaults.standard.string(forKey: "lastSong")
+        index = files.firstIndex { $0.lastPathComponent == last } ?? index
         await load()
     }
 
@@ -63,8 +73,21 @@ final class SongPlayer {
         switch action {
         case "next": await skip(1)
         case "previous": await skip(-1)
-        default: toggle()
+        case "toggle": toggle()
+        default:
+            if action.hasPrefix("jump:"), let step = Int(action.dropFirst(5)) {
+                await skip(step)
+                if !isPlaying {
+                    toggle()
+                }
+            } else if action.hasPrefix("mix:") {
+                let mixes = Mix.build(from: allSongs(), plays: PlayHistory.all)
+                if let mix = mixes.first(where: { $0.name == String(action.dropFirst(4)) }) {
+                    await play(queue: mix.songs)
+                }
+            }
         }
+        Task { await follow() }
         if let sent {
             await DemoActivity.show(sent)
         }
@@ -189,6 +212,9 @@ final class SongPlayer {
     }
 
     func follow() async {
+        guard !following else { return }
+        following = true
+        defer { following = false }
         while !Task.isCancelled {
             if let end = sleepEnd, Date() >= end {
                 setSleep(0)
@@ -202,7 +228,6 @@ final class SongPlayer {
                 } else {
                     isPlaying = audio.isPlaying
                     position = audio.currentTime
-                    // A listen counts after 30 seconds.
                     if !counted && audio.isPlaying && audio.currentTime >= 30 {
                         counted = true
                         PlayHistory.add(fileName)
@@ -213,6 +238,9 @@ final class SongPlayer {
                         refresh()
                     }
                 }
+            }
+            if let audio {
+                updateWidget(audio)
             }
             try? await Task.sleep(for: .milliseconds(200))
         }
@@ -284,8 +312,12 @@ final class SongPlayer {
             position = 0
             duration = 0
             await load()
+            if audio == nil {
+                WidgetFeed.clear()
+            }
         } else {
             await loadUpNext()
+            refresh()
         }
     }
 
@@ -305,7 +337,7 @@ final class SongPlayer {
     private func refresh() {
         guard let audio else { return }
         FloatingLyrics.shared.update(title: song.title, lyric: current, playing: audio.isPlaying)
-        updateWidget(playing: audio.isPlaying)
+        updateWidget(audio)
         NowPlaying.show(song, current, elapsed: audio.currentTime, duration: audio.duration, playing: audio.isPlaying)
         let now = state()
         if now != sent {
@@ -314,16 +346,27 @@ final class SongPlayer {
         }
     }
 
-    /// Writes only on a change of song or state, not on every lyric line.
-    private func updateWidget(playing: Bool) {
-        let next = NowSnapshot(title: song.title, artist: song.artist, isPlaying: playing, cover: song.cover)
-        guard next != widgetShows, let file = NowSnapshot.file else { return }
-        var small = next
-        small.cover = thumbnail(song.cover, side: 330, limit: 60000)
+    private func updateWidget(_ audio: AVAudioPlayer) {
+        let settings = UserDefaults.standard
+        let offset = settings.double(forKey: "offset")
+        let shows = settings.string(forKey: "lyrics") ?? "both"
+        let accent = WidgetFeed.accent()
+        let stamp = song.lines.reduce(0) { $0 + $1.time }
+        let key = [fileName, song.title, song.artist, "\(audio.isPlaying)", "\(offset)", shows, "\(accent)",
+                   "\(song.lines.count) \(stamp)", "\(song.cover?.count ?? 0)", upNext.map(\.title).joined(separator: "/")]
+            .joined(separator: "|")
         do {
-            try JSONEncoder().encode(small).write(to: file, options: .atomic)
-            widgetShows = next
-            WidgetCenter.shared.reloadAllTimelines()
+            try WidgetFeed.write(key: key, position: audio.currentTime, playing: audio.isPlaying) {
+                let mixes = Mix.build(from: allSongs(), plays: PlayHistory.all).filter { !$0.songs.isEmpty }
+                return NowSnapshot(
+                    title: song.title, artist: song.artist, isPlaying: audio.isPlaying,
+                    cover: thumbnail(song.cover, side: 330, limit: 60000),
+                    position: audio.currentTime, duration: audio.duration, savedAt: Date(),
+                    offset: offset, shows: shows, accent: accent,
+                    lines: song.lines.map { NowSnapshot.Line(time: $0.time, line: $0.line, romaji: $0.romaji) },
+                    upNext: upNext,
+                    mixes: mixes.prefix(4).map { NowSnapshot.Mix(name: $0.name, colors: $0.colors) })
+            }
         } catch {
             message = "Could not update the widget: \(error.localizedDescription)"
         }
@@ -356,6 +399,7 @@ final class SongPlayer {
             duration = audio?.duration ?? 0
             fileName = files[index].lastPathComponent
             counted = false
+            UserDefaults.standard.set(fileName, forKey: "lastSong")
             video = clip(for: fileName)
             position = 0
             current = LyricLine(time: 0)
@@ -369,12 +413,24 @@ final class SongPlayer {
 
     private func loadUpNext() async {
         upNextCover = nil
-        guard files.count > 1 else { return }
-        let info = try? await SongInfo.read(files[(index + 1) % files.count])
-        upNextCover = thumbnail(info?.cover, side: 32, limit: 500)
+        var found: [NowSnapshot.Song] = []
+        let count = min(3, files.count - 1)
+        if count > 0 {
+            let coming = (1...count).map { files[(index + $0) % files.count] }
+            for (place, url) in coming.enumerated() {
+                let info = try? await SongInfo.read(url)
+                let name = url.deletingPathExtension().lastPathComponent
+                let title = info.map { $0.title == "Test song" ? name : $0.title } ?? name
+                found.append(NowSnapshot.Song(title: title, artist: info?.artist ?? "",
+                                              cover: thumbnail(info?.cover, side: 96, limit: 6000)))
+                if place == 0 {
+                    upNextCover = thumbnail(info?.cover, side: 32, limit: 500)
+                }
+            }
+        }
+        upNext = found
     }
 
-    /// Live Activity data is capped at 4 KB, so covers are shrunk hard.
     private func thumbnail(_ data: Data?, side: CGFloat, limit: Int) -> Data? {
         guard let data, let image = UIImage(data: data) else { return nil }
         let format = UIGraphicsImageRendererFormat()

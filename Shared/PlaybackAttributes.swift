@@ -18,7 +18,7 @@ enum PlaybackRemote {
     static var handler: (@MainActor (String) async -> Void)?
 }
 
-struct PlaybackIntent: LiveActivityIntent {
+struct PlaybackIntent: LiveActivityIntent, AudioPlaybackIntent {
     static let title: LocalizedStringResource = "Control playback"
 
     @Parameter(title: "Action") var action: String

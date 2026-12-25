@@ -1,13 +1,49 @@
 import Foundation
 
-/// What the app tells the widget, kept in the folder the two share.
-struct NowSnapshot: Codable, Equatable, Sendable {
+struct NowSnapshot: Codable, Sendable {
+    struct Line: Codable, Sendable {
+        var time = 0.0
+        var line = ""
+        var romaji = ""
+    }
+
+    struct Song: Codable, Sendable {
+        var title = ""
+        var artist = ""
+        var cover: Data?
+    }
+
+    struct Mix: Codable, Sendable {
+        var name = ""
+        var colors: [Int] = []
+    }
+
     var title = ""
     var artist = ""
     var isPlaying = false
     var cover: Data?
+    var position = 0.0
+    var duration = 0.0
+    var savedAt = Date()
+    var offset = 0.0
+    var shows = "both"
+    var accent = [0.204, 0.851, 0.784]
+    var lines: [Line] = []
+    var upNext: [Song] = []
+    var mixes: [Mix] = []
 
-    /// Nil when sideloading left the app and the widget without a shared folder.
+    var end: Date { savedAt.addingTimeInterval(max(duration - position, 0)) }
+
+    func position(at date: Date) -> Double {
+        guard isPlaying else { return position }
+        return min(max(position + date.timeIntervalSince(savedAt), 0), duration)
+    }
+
+    func lineIndex(at date: Date) -> Int? {
+        let now = position(at: date) + 0.3 + offset
+        return lines.lastIndex { $0.time <= now }
+    }
+
     static var file: URL? {
         let manager = FileManager.default
         return groups
@@ -17,7 +53,6 @@ struct NowSnapshot: Codable, Equatable, Sendable {
             .appending(path: "now.json")
     }
 
-    /// SideStore renames the group when it signs, so the new name has to be looked up.
     private static var groups: [String] {
         let base = "group.com.displaysss.utabako"
         var bundles = [Bundle.main]
