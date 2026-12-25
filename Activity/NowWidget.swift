@@ -25,13 +25,7 @@ private struct PlayerWidgetView: View {
             default: large(now)
             }
         }
-        .containerBackground(for: .widget) {
-            if family == .systemSmall, let now = entry.now {
-                Art(data: now.cover)
-            } else {
-                BoxBackground()
-            }
-        }
+        .containerBackground(for: .widget) { BoxBackground() }
     }
 
     private func small(_ now: NowSnapshot) -> some View {
@@ -44,9 +38,10 @@ private struct PlayerWidgetView: View {
             }
             .padding(.leading, 10)
             .padding([.vertical, .trailing], 6)
-            .background(widgetInk.opacity(0.74), in: .rect(cornerRadius: 18))
+            .modifier(CoverPanel(radius: 18))
         }
         .padding(9)
+        .background { CoverFill(data: now.cover) }
     }
 
     private func medium(_ now: NowSnapshot) -> some View {

@@ -126,17 +126,12 @@ struct BigCoverWidget: Widget {
                             .frame(maxWidth: .infinity)
                     }
                     .padding(14)
-                    .background(widgetInk.opacity(0.76), in: .rect(cornerRadius: 20))
+                    .modifier(CoverPanel(radius: 20))
                 }
                 .padding(13)
+                .background { CoverFill(data: now.cover) }
             }
-            .containerBackground(for: .widget) {
-                if let now = entry.now {
-                    Art(data: now.cover)
-                } else {
-                    BoxBackground()
-                }
-            }
+            .containerBackground(for: .widget) { BoxBackground() }
         }
         .configurationDisplayName("Big cover")
         .description("The cover, with controls over it.")

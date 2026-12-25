@@ -96,6 +96,55 @@ struct Art: View {
     }
 }
 
+struct CoverFill: View {
+    let data: Data?
+    @Environment(\.widgetRenderingMode) private var mode
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if mode == .fullColor {
+                    Art(data: data)
+                } else {
+                    Image(uiImage: shaded()).resizable().widgetAccentedRenderingMode(.fullColor).scaledToFill()
+                }
+            }
+            .clipped()
+    }
+
+    private func shaded() -> UIImage {
+        let size = CGSize(width: 330, height: 330)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let space = CGColorSpaceCreateDeviceRGB()
+            if let data, let cover = UIImage(data: data) {
+                cover.draw(in: CGRect(origin: .zero, size: size))
+            } else {
+                let colors = [0x8F7BFF, 0xFF78AA, 0xFFC266].map { UIColor(widgetHex($0)).cgColor }
+                if let gradient = CGGradient(colorsSpace: space, colors: colors as CFArray, locations: nil) {
+                    context.cgContext.drawLinearGradient(gradient, start: .zero, end: CGPoint(x: 330, y: 330), options: [])
+                }
+            }
+            let shade = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.8).cgColor]
+            if let gradient = CGGradient(colorsSpace: space, colors: shade as CFArray, locations: nil) {
+                context.cgContext.drawLinearGradient(gradient, start: CGPoint(x: 0, y: 80), end: CGPoint(x: 0, y: 330),
+                                                     options: [.drawsAfterEndLocation])
+            }
+        }
+    }
+}
+
+struct CoverPanel: ViewModifier {
+    var radius: CGFloat
+    @Environment(\.widgetRenderingMode) private var mode
+
+    func body(content: Content) -> some View {
+        content.background(mode == .fullColor ? widgetInk.opacity(0.75) : .white.opacity(0.1),
+                           in: .rect(cornerRadius: radius))
+    }
+}
+
 struct Cover: View {
     let data: Data?
     let size: CGFloat
