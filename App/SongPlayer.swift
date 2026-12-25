@@ -1,6 +1,7 @@
 import AVFoundation
 import Observation
 import UIKit
+import WidgetKit
 
 @MainActor @Observable
 final class SongPlayer {
@@ -27,6 +28,7 @@ final class SongPlayer {
     @ObservationIgnored private var upNextCover: Data?
     @ObservationIgnored private var sent: PlaybackAttributes.ContentState?
     @ObservationIgnored private var wantsPlay = false
+    @ObservationIgnored private var widgetShows = NowSnapshot()
 
     func restore() async {
         guard audio == nil else { return }
@@ -303,11 +305,27 @@ final class SongPlayer {
     private func refresh() {
         guard let audio else { return }
         FloatingLyrics.shared.update(title: song.title, lyric: current, playing: audio.isPlaying)
+        updateWidget(playing: audio.isPlaying)
         NowPlaying.show(song, current, elapsed: audio.currentTime, duration: audio.duration, playing: audio.isPlaying)
         let now = state()
         if now != sent {
             sent = now
             Task { await DemoActivity.show(now) }
+        }
+    }
+
+    /// Writes only on a change of song or state, not on every lyric line.
+    private func updateWidget(playing: Bool) {
+        let next = NowSnapshot(title: song.title, artist: song.artist, isPlaying: playing, cover: song.cover)
+        guard next != widgetShows, let file = NowSnapshot.file else { return }
+        var small = next
+        small.cover = thumbnail(song.cover, side: 330, limit: 60000)
+        do {
+            try JSONEncoder().encode(small).write(to: file, options: .atomic)
+            widgetShows = next
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            message = "Could not update the widget: \(error.localizedDescription)"
         }
     }
 

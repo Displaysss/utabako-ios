@@ -30,6 +30,10 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+    entitlements:
+      path: App/Utabako.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.displaysss.utabako]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.displaysss.utabako
@@ -48,6 +52,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Activity/UtabakoActivity.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.displaysss.utabako]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.displaysss.utabako.activity

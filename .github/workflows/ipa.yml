@@ -15,6 +15,14 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
           MARKETING_VERSION=0.2.${{ github.run_number }}
           CURRENT_PROJECT_VERSION=${{ github.run_number }}
+      # The build is unsigned. This records the shared group so SideStore can set it up.
+      - name: Add entitlements
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Utabako.app
+          codesign -f -s - --entitlements Activity/UtabakoActivity.entitlements "$APP/PlugIns/UtabakoActivity.appex"
+          codesign -f -s - --entitlements App/Utabako.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+          codesign -d --entitlements - "$APP/PlugIns/UtabakoActivity.appex"
       - run: |
           mkdir Payload
           cp -R build/Build/Products/Release-iphoneos/Utabako.app Payload/
