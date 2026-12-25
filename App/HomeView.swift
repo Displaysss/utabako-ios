@@ -50,6 +50,7 @@ struct HomeView: View {
         .padding(.horizontal, 20)
         .padding(.bottom, 8)
         .background { MusicBoxBackground() }
+        .background { FloatingSurface().frame(width: 320, height: 120) }
         .fontDesign(.rounded)
         .dynamicTypeSize(textSize == "small" ? .medium : textSize == "large" ? .xLarge : .large)
         .preferredColorScheme(.dark)

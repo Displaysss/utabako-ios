@@ -83,6 +83,10 @@ struct SettingsView: View {
     private var lyricsOptions: some View {
         card("Lyrics") {
             link("Tap to sync this song") { SyncView(player: player) }
+            action("Floating lyrics on or off") { FloatingLyrics.shared.toggle() }
+            if !FloatingLyrics.shared.problem.isEmpty {
+                Text(FloatingLyrics.shared.problem).font(.footnote).foregroundStyle(.orange)
+            }
             choice("Lyrics shown") {
                 Picker("Lyrics shown", selection: $lyrics) {
                     Text("JP + romaji").tag("both")

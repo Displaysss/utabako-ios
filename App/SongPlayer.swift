@@ -98,6 +98,12 @@ final class SongPlayer {
         refresh()
     }
 
+    func setPlaying(_ playing: Bool) {
+        if playing != isPlaying {
+            toggle()
+        }
+    }
+
     func seek(to time: Double) {
         guard let audio else { return }
         audio.currentTime = min(max(time, 0), audio.duration)
@@ -296,6 +302,7 @@ final class SongPlayer {
 
     private func refresh() {
         guard let audio else { return }
+        FloatingLyrics.shared.update(title: song.title, lyric: current, playing: audio.isPlaying)
         NowPlaying.show(song, current, elapsed: audio.currentTime, duration: audio.duration, playing: audio.isPlaying)
         let now = state()
         if now != sent {
