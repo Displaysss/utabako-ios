@@ -14,6 +14,7 @@ final class SongPlayer {
     private(set) var duration = 0.0
     private(set) var favorites = Set(UserDefaults.standard.stringArray(forKey: "favorites") ?? [])
     private(set) var fileName = ""
+    private(set) var video: URL?
     private(set) var sleepMinutes = 0
     @ObservationIgnored var autoAdvance = true
     @ObservationIgnored private var sleepEnd: Date?
@@ -126,6 +127,50 @@ final class SongPlayer {
         }
     }
 
+    func reloadTags() async {
+        guard files.indices.contains(index) else { return }
+        do {
+            song = try await SongInfo.read(files[index])
+            refresh()
+        } catch {
+            message = "Could not reload the song: \(error.localizedDescription)"
+        }
+    }
+
+    private func clip(for song: String) -> URL? {
+        ["mp4", "mov", "m4v"]
+            .map { URL.documentsDirectory.appending(path: "\(song).mv.\($0)") }
+            .first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    func setVideo(_ result: Result<URL, any Error>) {
+        guard !fileName.isEmpty else { return }
+        do {
+            let url = try result.get()
+            let access = url.startAccessingSecurityScopedResource()
+            defer {
+                if access { url.stopAccessingSecurityScopedResource() }
+            }
+            let data = try Data(contentsOf: url, options: .mappedIfSafe)
+            removeVideo()
+            let target = URL.documentsDirectory.appending(path: "\(fileName).mv.\(url.pathExtension.lowercased())")
+            try data.write(to: target, options: .atomic)
+            video = clip(for: fileName)
+        } catch {
+            message = "Could not add the clip: \(error.localizedDescription)"
+        }
+    }
+
+    func removeVideo() {
+        guard let old = video else { return }
+        do {
+            try FileManager.default.removeItem(at: old)
+            video = nil
+        } catch {
+            message = "Could not remove the clip: \(error.localizedDescription)"
+        }
+    }
+
     func setSleep(_ minutes: Int) {
         sleepMinutes = minutes
         sleepEnd = minutes > 0 ? Date().addingTimeInterval(Double(minutes) * 60) : nil
@@ -220,6 +265,7 @@ final class SongPlayer {
             isPlaying = false
             song = SongInfo()
             fileName = ""
+            video = nil
             current = LyricLine(time: 0)
             position = 0
             duration = 0
@@ -279,6 +325,7 @@ final class SongPlayer {
             duration = audio?.duration ?? 0
             fileName = files[index].lastPathComponent
             counted = false
+            video = clip(for: fileName)
             position = 0
             current = LyricLine(time: 0)
             cover = thumbnail(song.cover, side: 64, limit: 1500)

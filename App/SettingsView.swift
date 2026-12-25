@@ -9,11 +9,18 @@ struct SettingsView: View {
     @AppStorage("offset") private var offset = 0.0
     @AppStorage("textSize") private var textSize = "medium"
     @State private var picking = false
+    @AppStorage("mvLoop") private var showClip = true
     @State private var used = ""
 
     var body: some View {
         NavigationStack {
             Form {
+                Group {
+                Section("This song") {
+                    NavigationLink("Edit tags") { EditTagsView(player: player) }
+                    MVClipRows(player: player)
+                    Toggle("MV loop", isOn: $showClip)
+                }
                 Section("Look") {
                     NavigationLink("Colour") { AppearanceView() }
                     Picker("Text size", selection: $textSize) {
@@ -49,6 +56,8 @@ struct SettingsView: View {
                     LabeledContent("Storage used", value: used)
                     LabeledContent("Use my PC", value: "Coming last")
                 }
+                }
+                .listRowBackground(Rectangle().fill(.ultraThinMaterial))
             }
             .scrollContentBackground(.hidden)
             .background { MusicBoxBackground() }

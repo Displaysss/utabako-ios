@@ -5,6 +5,8 @@ struct MusicBoxView: View {
     let addSongs: () -> Void
     @State private var side: CGFloat = 264
     @State private var styling = false
+    @AppStorage("mvLoop") private var showClip = true
+    @Environment(\.scenePhase) private var scene
     @AppStorage("lyrics") private var shown = "both"
 
     var body: some View {
@@ -14,8 +16,15 @@ struct MusicBoxView: View {
                 Spacer()
                 SquareButton(symbol: "gearshape", label: "Settings") { styling = true }
             }
-            Sleeve(data: player.song.cover, progress: player.duration > 0 ? player.position / player.duration : 0, size: side)
-                .gesture(DragGesture(minimumDistance: 10).onChanged { seek(to: $0.location) })
+            if let video = player.video, showClip {
+                MVLoop(url: video, playing: player.isPlaying && scene == .active)
+                    .id(video)
+                    .frame(height: side)
+                    .clipShape(.rect(cornerRadius: 28))
+            } else {
+                Sleeve(data: player.song.cover, progress: player.duration > 0 ? player.position / player.duration : 0, size: side)
+                    .gesture(DragGesture(minimumDistance: 10).onChanged { seek(to: $0.location) })
+            }
             HStack {
                 VStack(alignment: .leading) {
                     Text(player.song.title).font(.system(size: 24, weight: .bold, design: .rounded)).lineLimit(1)
