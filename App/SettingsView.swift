@@ -20,7 +20,6 @@ struct SettingsView: View {
                     look
                     playback
                     lyricsOptions
-                    lockScreen
                     storage
                 }
                 .padding(20)
@@ -83,7 +82,7 @@ struct SettingsView: View {
 
     private var lyricsOptions: some View {
         card("Lyrics") {
-            link("Tap to sync this song") { SyncView(player: player) }
+            link("Sync lyrics for this song") { SyncView(player: player) }
             action("Floating lyrics on or off") { FloatingLyrics.shared.toggle() }
             if !FloatingLyrics.shared.problem.isEmpty {
                 Text(FloatingLyrics.shared.problem).font(.footnote).foregroundStyle(.orange)
@@ -99,13 +98,6 @@ struct SettingsView: View {
                 Text("Lyrics earlier by \(String(format: "%.1f s", offset))")
             }
             .frame(minHeight: 44)
-        }
-    }
-
-    private var lockScreen: some View {
-        card("Lock Screen") {
-            action("Start activity") { player.startActivity() }
-            action("Stop activity") { Task { await DemoActivity.stop() } }
         }
     }
 

@@ -26,9 +26,6 @@ final class SongPlayer {
         didSet { UserDefaults.standard.set(queue, forKey: "queue") }
     }
     @ObservationIgnored private var counted = false
-    @ObservationIgnored private var cover: Data?
-    @ObservationIgnored private var upNextCover: Data?
-    @ObservationIgnored private var sent: PlaybackAttributes.ContentState?
     @ObservationIgnored private var wantsPlay = false
     @ObservationIgnored private var upNext: [NowSnapshot.Song] = []
     @ObservationIgnored private var following = false
@@ -98,9 +95,6 @@ final class SongPlayer {
             }
         }
         Task { await follow() }
-        if let sent {
-            await DemoActivity.show(sent)
-        }
     }
 
     func skip(_ step: Int) async {
@@ -146,18 +140,6 @@ final class SongPlayer {
         refresh()
     }
 
-    func startActivity() {
-        Task {
-            do {
-                let now = state()
-                try await DemoActivity.start(now)
-                sent = now
-            } catch {
-                message = "Could not start: \(error.localizedDescription)"
-            }
-        }
-    }
-
     func reloadLyrics() async {
         guard files.indices.contains(index) else { return }
         do {
@@ -175,7 +157,6 @@ final class SongPlayer {
             if song.title == "Test song" {
                 song.title = files[index].deletingPathExtension().lastPathComponent
             }
-            cover = thumbnail(song.cover, side: 64, limit: 1500)
             refresh()
         } catch {
             message = "Could not reload the song: \(error.localizedDescription)"
@@ -331,29 +312,11 @@ final class SongPlayer {
         }
     }
 
-    private func state() -> PlaybackAttributes.ContentState {
-        var state = PlaybackAttributes.ContentState(title: song.title, isPlaying: isPlaying, cover: cover, upNextCover: upNextCover)
-        state.line = current.line
-        state.romaji = current.romaji
-        if let found = song.lines.lastIndex(where: { $0.time == current.time }) {
-            let first = found - found % 2
-            state.line = song.lines[first].line
-            state.romaji = song.lines[first].romaji
-            state.next = first + 1 < song.lines.count ? song.lines[first + 1].line : ""
-        }
-        return state
-    }
-
     private func refresh() {
         guard let audio else { return }
         FloatingLyrics.shared.update(title: song.title, lyric: current, playing: audio.isPlaying)
         updateWidget(audio)
         NowPlaying.show(song, current, elapsed: audio.currentTime, duration: audio.duration, playing: audio.isPlaying)
-        let now = state()
-        if now != sent {
-            sent = now
-            Task { await DemoActivity.show(now) }
-        }
     }
 
     private func updateWidget(_ audio: AVAudioPlayer) {
@@ -413,7 +376,6 @@ final class SongPlayer {
             video = clip(for: fileName)
             position = 0
             current = LyricLine(time: 0)
-            cover = thumbnail(song.cover, side: 64, limit: 1500)
             await loadUpNext()
             refresh()
         } catch {
@@ -422,20 +384,16 @@ final class SongPlayer {
     }
 
     private func loadUpNext() async {
-        upNextCover = nil
         var found: [NowSnapshot.Song] = []
         let count = min(3, files.count - 1)
         if count > 0 {
             let coming = (1...count).map { files[(index + $0) % files.count] }
-            for (place, url) in coming.enumerated() {
+            for url in coming {
                 let info = try? await SongInfo.read(url)
                 let name = url.deletingPathExtension().lastPathComponent
                 let title = info.map { $0.title == "Test song" ? name : $0.title } ?? name
                 found.append(NowSnapshot.Song(title: title, artist: info?.artist ?? "",
                                               cover: thumbnail(info?.cover, side: 96, limit: 6000)))
-                if place == 0 {
-                    upNextCover = thumbnail(info?.cover, side: 32, limit: 500)
-                }
             }
         }
         upNext = found

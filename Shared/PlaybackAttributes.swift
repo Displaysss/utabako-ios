@@ -1,18 +1,6 @@
 import ActivityKit
 import AppIntents
 
-struct PlaybackAttributes: ActivityAttributes {
-    struct ContentState: Codable, Hashable {
-        var title = ""
-        var line = ""
-        var romaji = ""
-        var next = ""
-        var isPlaying = false
-        var cover: Data?
-        var upNextCover: Data?
-    }
-}
-
 @MainActor
 enum PlaybackRemote {
     static var handler: (@MainActor (String) async -> Void)?

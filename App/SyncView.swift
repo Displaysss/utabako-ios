@@ -22,6 +22,7 @@ struct SyncView: View {
                 Button("Start tapping", action: begin)
                     .buttonStyle(.glassProminent)
                     .disabled(text.isEmpty || player.fileName.isEmpty)
+                auto
             } else {
                 tapping
             }
@@ -31,6 +32,26 @@ struct SyncView: View {
         .background { MusicBoxBackground() }
         .navigationTitle("Tap to sync")
         .onDisappear { player.autoAdvance = true }
+    }
+
+    @ViewBuilder private var auto: some View {
+        let link = PCLink.shared
+        Button("Auto sync on my PC") {
+            Task { await link.autoSync(text, player: player) }
+        }
+        .buttonStyle(.glass)
+        .disabled(!link.paired || link.syncing || player.fileName.isEmpty)
+        Text(link.paired
+             ? "Leave the box empty to use the song's lyrics or let your PC find them."
+             : "Pair with your PC first, under Get songs from my PC.")
+            .font(.footnote)
+            .foregroundStyle(Theme.soft)
+            .multilineTextAlignment(.center)
+        if !link.syncStatus.isEmpty {
+            Text(link.syncStatus)
+                .font(.footnote)
+                .multilineTextAlignment(.center)
+        }
     }
 
     private var tapping: some View {

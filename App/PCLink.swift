@@ -1,4 +1,4 @@
-import Foundation
+import AVFoundation
 import Observation
 import Security
 import UIKit
@@ -60,6 +60,24 @@ private struct PCJob: Decodable {
     let song: String
 }
 
+private struct PCSyncNew: Encodable {
+    let name: String
+    let title: String
+    let artist: String
+    let lyrics: String
+    let duration: Double
+}
+
+private struct PCSyncID: Decodable {
+    let id: String
+}
+
+private struct PCSync: Decodable {
+    let state: String
+    let message: String
+    let lrc: String
+}
+
 private struct PCSongList: Decodable {
     let songs: [PCSong]
 }
@@ -114,7 +132,58 @@ final class PCLink {
         .flatMap { try? JSONDecoder().decode([PCDownload].self, from: $0) }) ?? [] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(downloads), forKey: "pcDownloads") }
     }
+    private(set) var syncing = false
+    private(set) var syncStatus = ""
     @ObservationIgnored private var token = PCToken.read()
+
+    func autoSync(_ pasted: String, player: SongPlayer) async {
+        let name = player.fileName
+        guard !syncing, !name.isEmpty else { return }
+        syncing = true
+        defer { syncing = false }
+        syncStatus = "Sending the song to your PC…"
+        do {
+            let file = URL.documentsDirectory.appending(path: name)
+            var lyrics = pasted
+            if lyrics.isEmpty {
+                let own = try await AVURLAsset(url: file).load(.lyrics) ?? ""
+                if SongInfo.parse(own).isEmpty {
+                    lyrics = own
+                }
+            }
+            var start = try request("sync")
+            start.httpMethod = "POST"
+            start.httpBody = try JSONEncoder().encode(PCSyncNew(
+                name: name, title: player.song.title, artist: player.song.artist,
+                lyrics: lyrics, duration: player.duration))
+            let id = try JSONDecoder().decode(PCSyncID.self, from: try await data(start)).id
+            var upload = try request("sync/\(id)")
+            upload.httpMethod = "PUT"
+            let (_, response) = try await URLSession.shared.upload(for: upload, fromFile: file)
+            try check(response)
+            while true {
+                try await Task.sleep(for: .seconds(2))
+                let found = try JSONDecoder().decode(PCSync.self, from: try await data(request("sync/\(id)")))
+                if found.state == "failed" {
+                    throw PCError(errorDescription: found.message)
+                }
+                if found.state == "done" {
+                    guard !SongInfo.parse(found.lrc).isEmpty else {
+                        throw PCError(errorDescription: "Your PC sent no timed lyrics.")
+                    }
+                    try found.lrc.write(to: SongInfo.timingFile(for: name), atomically: true, encoding: .utf8)
+                    if player.fileName == name {
+                        await player.reloadLyrics()
+                    }
+                    syncStatus = found.message.isEmpty ? "Lyrics timed and saved." : found.message
+                    return
+                }
+                syncStatus = found.message
+            }
+        } catch {
+            syncStatus = error.localizedDescription
+        }
+    }
 
     func search(_ text: String) async {
         await work {
