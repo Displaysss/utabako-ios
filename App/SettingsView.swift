@@ -114,6 +114,7 @@ struct SettingsView: View {
             action("Add songs") { picking = true }
             info("Storage used", used)
             link("Get songs from my PC") { PCView(player: player) }
+            link("Download songs") { PCDownloadView(player: player) }
         }
     }
 

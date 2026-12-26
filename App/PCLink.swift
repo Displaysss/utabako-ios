@@ -23,6 +23,43 @@ struct PCSong: Decodable, Identifiable, Sendable {
     }
 }
 
+struct PCResult: Decodable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let artist: String
+    let detail: String
+}
+
+struct PCDownload: Codable, Identifiable, Sendable {
+    let id: Int
+    var title: String
+    var artist: String
+    var state = "queued"
+    var percent: Double?
+    var error = ""
+
+    var finished: Bool {
+        ["done", "failed", "cancelled", "gone"].contains(state)
+    }
+}
+
+private struct PCResults: Decodable {
+    let songs: [PCResult]
+}
+
+private struct PCQueued: Decodable {
+    let id: Int
+}
+
+private struct PCJob: Decodable {
+    let title: String
+    let artist: String
+    let state: String
+    let percent: Double?
+    let error: String
+    let song: String
+}
+
 private struct PCSongList: Decodable {
     let songs: [PCSong]
 }
@@ -72,7 +109,88 @@ final class PCLink {
     private(set) var busy = false
     private(set) var status = ""
     private(set) var saved = 0
+    private(set) var results: [PCResult] = []
+    private(set) var downloads: [PCDownload] = (UserDefaults.standard.data(forKey: "pcDownloads")
+        .flatMap { try? JSONDecoder().decode([PCDownload].self, from: $0) }) ?? [] {
+        didSet { UserDefaults.standard.set(try? JSONEncoder().encode(downloads), forKey: "pcDownloads") }
+    }
     @ObservationIgnored private var token = PCToken.read()
+
+    func search(_ text: String) async {
+        await work {
+            var parts = URLComponents()
+            parts.queryItems = [URLQueryItem(name: "q", value: text)]
+            let query = (parts.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+            let found = try await self.data(self.request("search?\(query)"))
+            self.results = try JSONDecoder().decode(PCResults.self, from: found).songs
+            if self.results.isEmpty {
+                self.status = "Nothing found."
+            }
+        }
+    }
+
+    func download(_ result: PCResult) async {
+        await work {
+            var request = try self.request("jobs")
+            request.httpMethod = "POST"
+            request.httpBody = try JSONEncoder().encode(["id": result.id])
+            let job = try JSONDecoder().decode(PCQueued.self, from: try await self.data(request))
+            self.downloads.removeAll { $0.id == job.id }
+            self.downloads.insert(PCDownload(id: job.id, title: result.title, artist: result.artist), at: 0)
+        }
+    }
+
+    func clearFinished() {
+        downloads.removeAll(where: \.finished)
+    }
+
+    func poll(player: SongPlayer) async {
+        guard paired, !busy else { return }
+        for item in downloads where !item.finished {
+            do {
+                try await update(item, player: player)
+            } catch is CancellationError {
+                return
+            } catch {
+                status = error.localizedDescription
+                return
+            }
+        }
+    }
+
+    private func update(_ item: PCDownload, player: SongPlayer) async throws {
+        let (body, response) = try await URLSession.shared.data(for: request("jobs/\(item.id)"))
+        var changed = item
+        if (response as? HTTPURLResponse)?.statusCode == 404 {
+            changed.state = "gone"
+        } else {
+            try check(response)
+            let job = try JSONDecoder().decode(PCJob.self, from: body)
+            changed.title = job.title.isEmpty ? item.title : job.title
+            changed.artist = job.artist.isEmpty ? item.artist : job.artist
+            changed.state = job.state
+            changed.percent = job.percent
+            changed.error = job.error
+            if job.state == "done" {
+                guard !busy else { return }
+                busy = true
+                defer { busy = false }
+                try await loadList()
+                if let song = songs.first(where: { $0.id == job.song }) {
+                    if !song.onPhone {
+                        try await save(song)
+                        saved += 1
+                        await player.refreshSongs()
+                    }
+                } else {
+                    changed.error = "Saved on your PC, but it can't be sent to this iPhone."
+                }
+            }
+        }
+        if let place = downloads.firstIndex(where: { $0.id == item.id }) {
+            downloads[place] = changed
+        }
+    }
 
     func pair(_ code: String) async {
         await work {
@@ -101,6 +219,8 @@ final class PCLink {
         token = nil
         paired = false
         songs = []
+        results = []
+        downloads = []
         status = ""
     }
 
