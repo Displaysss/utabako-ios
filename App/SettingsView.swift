@@ -113,7 +113,7 @@ struct SettingsView: View {
         card("Songs and storage") {
             action("Add songs") { picking = true }
             info("Storage used", used)
-            info("Use my PC", "Coming last")
+            link("Get songs from my PC") { PCView(player: player) }
         }
     }
 

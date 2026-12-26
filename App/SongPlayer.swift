@@ -68,6 +68,16 @@ final class SongPlayer {
         }
     }
 
+    func refreshSongs() async {
+        scan()
+        if audio == nil {
+            await load()
+        } else {
+            await loadUpNext()
+            refresh()
+        }
+    }
+
     func perform(_ action: String) async {
         await restore()
         switch action {
