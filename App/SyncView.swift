@@ -60,8 +60,8 @@ struct SyncView: View {
             Text("\(times.count) of \(rows.count) lines").foregroundStyle(Theme.soft)
             Spacer()
             if !done {
-                ForEach(rows[times.count], id: \.self) { part in
-                    Text(part).font(.title2.bold()).multilineTextAlignment(.center)
+                ForEach(rows[times.count].indices, id: \.self) { place in
+                    Text(rows[times.count][place]).font(.title2.bold()).multilineTextAlignment(.center)
                 }
             }
             Spacer()

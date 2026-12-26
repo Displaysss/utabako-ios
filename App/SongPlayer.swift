@@ -17,6 +17,11 @@ final class SongPlayer {
     private(set) var fileName = ""
     private(set) var video: URL?
     private(set) var sleepMinutes = 0
+    private(set) var library: [Track] = []
+    @ObservationIgnored private var trackCache: [URL: (stamp: String, track: Track)] = [:]
+    @ObservationIgnored private var request = 0
+    @ObservationIgnored private var loading = false
+    @ObservationIgnored private var resumeAfterInterruption = false
     @ObservationIgnored var autoAdvance = true
     @ObservationIgnored private var sleepEnd: Date?
     @ObservationIgnored private var audio: AVAudioPlayer?
@@ -30,8 +35,41 @@ final class SongPlayer {
     @ObservationIgnored private var upNext: [NowSnapshot.Song] = []
     @ObservationIgnored private var following = false
 
+    private init() {
+        let center = NotificationCenter.default
+        center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { note in
+            let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let options = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            Task { @MainActor in SongPlayer.shared.interrupted(type: type, options: options) }
+        }
+        center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { note in
+            let reason = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            Task { @MainActor in SongPlayer.shared.routeChanged(reason) }
+        }
+    }
+
+    private func interrupted(type: UInt?, options: UInt) {
+        guard let type, let kind = AVAudioSession.InterruptionType(rawValue: type) else { return }
+        if kind == .began {
+            resumeAfterInterruption = wantsPlay
+            wantsPlay = false
+            isPlaying = false
+            refresh()
+        } else if resumeAfterInterruption && AVAudioSession.InterruptionOptions(rawValue: options).contains(.shouldResume) {
+            resumeAfterInterruption = false
+            start()
+            refresh()
+        }
+    }
+
+    private func routeChanged(_ reason: UInt?) {
+        if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+            setPlaying(false)
+        }
+    }
+
     func restore() async {
-        guard audio == nil else { return }
+        guard audio == nil, !loading else { return }
         queue = UserDefaults.standard.stringArray(forKey: "queue")
         scan()
         if files.isEmpty {
@@ -45,20 +83,22 @@ final class SongPlayer {
 
     func importSongs(_ result: Result<[URL], any Error>) async {
         do {
+            var failed: String?
             for url in try result.get() {
                 let access = url.startAccessingSecurityScopedResource()
                 defer {
                     if access { url.stopAccessingSecurityScopedResource() }
                 }
-                let target = URL.documentsDirectory.appending(path: url.lastPathComponent)
-                try Data(contentsOf: url).write(to: target, options: .atomic)
+                do {
+                    let target = URL.documentsDirectory.appending(path: url.lastPathComponent)
+                    try Data(contentsOf: url).write(to: target, options: .atomic)
+                } catch {
+                    failed = error.localizedDescription
+                }
             }
-            scan()
-            if audio == nil {
-                await load()
-            } else {
-                await loadUpNext()
-                refresh()
+            await refreshSongs()
+            if let failed {
+                message = "Import failed: \(failed)"
             }
         } catch {
             message = "Import failed: \(error.localizedDescription)"
@@ -66,6 +106,7 @@ final class SongPlayer {
     }
 
     func refreshSongs() async {
+        await tracks()
         scan()
         if audio == nil {
             await load()
@@ -81,6 +122,8 @@ final class SongPlayer {
         case "next": await skip(1)
         case "previous": await skip(-1)
         case "toggle": toggle()
+        case "play": setPlaying(true)
+        case "pause": setPlaying(false)
         default:
             if action.hasPrefix("jump:"), let step = Int(action.dropFirst(5)) {
                 await skip(step)
@@ -99,32 +142,40 @@ final class SongPlayer {
 
     func skip(_ step: Int) async {
         guard !files.isEmpty else { return }
-        let resume = wantsPlay
         audio?.stop()
         index = (index + step + files.count) % files.count
         await load()
-        if resume {
-            toggle()
-        }
     }
 
     func toggle() {
+        if loading {
+            wantsPlay.toggle()
+            isPlaying = wantsPlay
+            return
+        }
         guard let audio else { return }
         if audio.isPlaying {
             audio.pause()
             wantsPlay = false
+            isPlaying = false
         } else {
-            do {
-                try AVAudioSession.sharedInstance().setCategory(.playback)
-                try AVAudioSession.sharedInstance().setActive(true)
-                wantsPlay = audio.play()
-            } catch {
-                message = "Could not play: \(error.localizedDescription)"
-            }
-            NowPlaying.connect { action in await SongPlayer.shared.perform(action) }
+            start()
+        }
+        refresh()
+    }
+
+    private func start() {
+        guard let audio else { return }
+        do {
+            try AVAudioSession.sharedInstance().setCategory(.playback)
+            try AVAudioSession.sharedInstance().setActive(true)
+            wantsPlay = audio.play()
+        } catch {
+            wantsPlay = false
+            message = "Could not play: \(error.localizedDescription)"
         }
         isPlaying = audio.isPlaying
-        refresh()
+        NowPlaying.connect { action in await SongPlayer.shared.perform(action) }
     }
 
     func setPlaying(_ playing: Bool) {
@@ -213,39 +264,53 @@ final class SongPlayer {
                     toggle()
                 }
             }
-            if let audio {
+            if !loading, let audio {
                 if autoAdvance && wantsPlay && !audio.isPlaying && audio.currentTime == 0 {
                     await skip(1)
                 } else {
-                    isPlaying = audio.isPlaying
+                    if isPlaying != audio.isPlaying {
+                        isPlaying = audio.isPlaying
+                        refresh()
+                    }
                     position = audio.currentTime
                     if !counted && audio.isPlaying && audio.currentTime >= 30 {
                         counted = true
                         PlayHistory.add(fileName)
                     }
-                    let next = song.lines.last { $0.time <= audio.currentTime + 0.3 + UserDefaults.standard.double(forKey: "offset") } ?? LyricLine(time: 0)
+                    let next = song.lines.last { $0.time <= audio.currentTime + 0.3 + UserDefaults.standard.double(forKey: "offset") } ?? LyricLine(time: -1)
                     if next.time != current.time {
                         current = next
                         refresh()
                     }
                 }
             }
-            if let audio {
+            if !loading, let audio {
                 updateWidget(audio)
             }
             try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
+    @discardableResult
     func tracks() async -> [Track] {
         var list: [Track] = []
         for url in allSongs() {
+            let stamp = [url, SongInfo.tagsFile(for: url.lastPathComponent), SongInfo.coverFile(for: url.lastPathComponent)]
+                .map { "\((try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0)" }
+                .joined(separator: " ")
+            if let cached = trackCache[url], cached.stamp == stamp {
+                list.append(cached.track)
+                continue
+            }
             let info = try? await SongInfo.read(url)
             let name = url.deletingPathExtension().lastPathComponent
             let title = info.map { $0.title == "Test song" ? name : $0.title } ?? name
-            list.append(Track(id: url, title: title, artist: info?.artist ?? "", art: thumbnail(info?.cover, side: 156, limit: 20000),
-                              added: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast))
+            let track = Track(id: url, title: title, artist: info?.artist ?? "", art: thumbnail(info?.cover, side: 156, limit: 20000),
+                              added: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast)
+            trackCache[url] = (stamp, track)
+            list.append(track)
         }
+        library = list
         return list
     }
 
@@ -266,8 +331,8 @@ final class SongPlayer {
         files = []
         index = 0
         scan()
+        wantsPlay = true
         await load()
-        toggle()
     }
 
     func play(_ url: URL) async {
@@ -276,8 +341,8 @@ final class SongPlayer {
         guard let found = files.firstIndex(of: url) else { return }
         audio?.stop()
         index = found
+        wantsPlay = true
         await load()
-        toggle()
     }
 
     func delete(_ url: URL) async {
@@ -290,7 +355,18 @@ final class SongPlayer {
         }
         try? FileManager.default.removeItem(at: SongInfo.tagsFile(for: url.lastPathComponent))
         try? FileManager.default.removeItem(at: SongInfo.coverFile(for: url.lastPathComponent))
+        try? FileManager.default.removeItem(at: SongInfo.timingFile(for: url.lastPathComponent))
+        if let old = clip(for: url.lastPathComponent) {
+            try? FileManager.default.removeItem(at: old)
+        }
+        PlaylistStore.shared.forget(url.lastPathComponent)
+        trackCache[url] = nil
+        library.removeAll { $0.id == url }
         scan()
+        if files.isEmpty {
+            queue = nil
+            scan()
+        }
         if wasCurrent {
             audio?.stop()
             audio = nil
@@ -299,7 +375,7 @@ final class SongPlayer {
             song = SongInfo()
             fileName = ""
             video = nil
-            current = LyricLine(time: 0)
+            current = LyricLine(time: -1)
             position = 0
             duration = 0
             await load()
@@ -363,22 +439,44 @@ final class SongPlayer {
 
     private func load() async {
         guard files.indices.contains(index) else { return }
+        request += 1
+        let mine = request
+        let url = files[index]
+        loading = true
         do {
-            song = try await SongInfo.read(files[index])
-            if song.title == "Test song" {
-                song.title = files[index].deletingPathExtension().lastPathComponent
+            var info = try await SongInfo.read(url)
+            guard mine == request else { return }
+            if info.title == "Test song" {
+                info.title = url.deletingPathExtension().lastPathComponent
             }
-            audio = try AVAudioPlayer(contentsOf: files[index])
-            duration = audio?.duration ?? 0
-            fileName = files[index].lastPathComponent
+            let next = try AVAudioPlayer(contentsOf: url)
+            audio?.stop()
+            audio = next
+            song = info
+            duration = next.duration
+            fileName = url.lastPathComponent
             counted = false
             UserDefaults.standard.set(fileName, forKey: "lastSong")
             video = clip(for: fileName)
             position = 0
-            current = LyricLine(time: 0)
+            current = LyricLine(time: -1)
+            loading = false
+            if wantsPlay {
+                start()
+            } else {
+                isPlaying = false
+            }
+            refresh()
             await loadUpNext()
+            guard mine == request else { return }
             refresh()
         } catch {
+            guard mine == request else { return }
+            loading = false
+            audio?.stop()
+            audio = nil
+            wantsPlay = false
+            isPlaying = false
             message = "Could not read the song: \(error.localizedDescription)"
         }
     }

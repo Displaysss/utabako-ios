@@ -10,7 +10,7 @@ enum NowPlaying {
         connected = true
         let center = MPRemoteCommandCenter.shared()
         let commands = [
-            (center.playCommand, "toggle"), (center.pauseCommand, "toggle"), (center.togglePlayPauseCommand, "toggle"),
+            (center.playCommand, "play"), (center.pauseCommand, "pause"), (center.togglePlayPauseCommand, "toggle"),
             (center.nextTrackCommand, "next"), (center.previousTrackCommand, "previous")
         ]
         for (command, action) in commands {

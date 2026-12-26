@@ -51,6 +51,14 @@ final class PlaylistStore {
         save()
     }
 
+    func forget(_ song: String) {
+        guard lists.contains(where: { $0.songs.contains(song) }) else { return }
+        for index in lists.indices {
+            lists[index].songs.removeAll { $0 == song }
+        }
+        save()
+    }
+
     private func save() {
         guard canSave else { return }
         do {

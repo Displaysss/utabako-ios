@@ -63,18 +63,24 @@ struct SongInfo: Sendable {
     static func parse(_ text: String) -> [LyricLine] {
         var found: [Double: LyricLine] = [:]
         for row in text.split(whereSeparator: \.isNewline) {
-            guard row.hasPrefix("["), let close = row.firstIndex(of: "]") else { continue }
-            let parts = row[row.index(after: row.startIndex)..<close].split(separator: ":")
-            guard parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) else { continue }
-            let time = minutes * 60 + seconds
-            let words = row[row.index(after: close)...].trimmingCharacters(in: .whitespaces)
-            var entry = found[time] ?? LyricLine(time: time)
-            if words.unicodeScalars.contains(where: { $0.value > 0x2E7F }) {
-                entry.line = words
-            } else {
-                entry.romaji = words
+            var rest = row
+            var times: [Double] = []
+            while rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
+                let parts = rest[rest.index(after: rest.startIndex)..<close].split(separator: ":")
+                guard parts.count == 2, let minutes = Double(parts[0]), let seconds = Double(parts[1]) else { break }
+                times.append(minutes * 60 + seconds)
+                rest = rest[rest.index(after: close)...]
             }
-            found[time] = entry
+            let words = rest.trimmingCharacters(in: .whitespaces)
+            for time in times {
+                var entry = found[time] ?? LyricLine(time: time)
+                if words.unicodeScalars.contains(where: { $0.value > 0x2E7F }) {
+                    entry.line = words
+                } else {
+                    entry.romaji = words
+                }
+                found[time] = entry
+            }
         }
         return found.values.sorted { $0.time < $1.time }
     }

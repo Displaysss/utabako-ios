@@ -14,7 +14,7 @@ enum PlayHistory {
     }
 
     static func add(_ song: String) {
-        let plays = Array((all + [Play(song: song, at: Date())]).suffix(2000))
+        let plays = Array((all + [Play(song: song, at: Date())]).suffix(10000))
         if let data = try? JSONEncoder().encode(plays) {
             UserDefaults.standard.set(data, forKey: key)
         }
@@ -39,15 +39,24 @@ struct Mix: Identifiable {
                 .prefix(30)
                 .map { $0 }
         }
+        let day = calendar.ordinality(of: .day, in: .era, for: now) ?? 0
+        func mixed(_ songs: [URL], _ salt: String) -> [URL] {
+            func rank(_ url: URL) -> UInt64 {
+                "\(salt)\(day)\(url.lastPathComponent)".utf8.reduce(1_469_598_103_934_665_603) {
+                    ($0 ^ UInt64($1)) &* 1_099_511_628_211
+                }
+            }
+            return songs.sorted { rank($0) < rank($1) }
+        }
         let recent = Set(plays.filter { now.timeIntervalSince($0.at) < 30 * 86_400 }.map(\.song))
         let hour = { (play: Play) in calendar.component(.hour, from: play.at) }
         return [
             Mix(name: "On repeat", colors: [0x34D9C8, 0x0A0F1E], songs: top { now.timeIntervalSince($0.at) < 14 * 86_400 }),
-            Mix(name: "Forgotten gems", colors: [0x8F7BFF, 0x2B1B3D], songs: library.filter { !recent.contains($0.lastPathComponent) }.shuffled()),
+            Mix(name: "Forgotten gems", colors: [0x8F7BFF, 0x2B1B3D], songs: mixed(library.filter { !recent.contains($0.lastPathComponent) }, "gems")),
             Mix(name: "Morning mix", colors: [0xFFC266, 0xFF78AA], songs: top { (5..<12).contains(hour($0)) }),
             Mix(name: "Night mix", colors: [0x4F8CFF, 0x1A1440], songs: top { hour($0) >= 20 || hour($0) < 5 }),
             Mix(name: "This season", colors: [0xFF78AA, 0x7A3B4F], songs: top { season($0.at) == season(now) }),
-            Mix(name: "Surprise me", colors: [0xFFC266, 0x17504C], songs: library.shuffled())
+            Mix(name: "Surprise me", colors: [0xFFC266, 0x17504C], songs: mixed(library, "surprise"))
         ]
     }
 }
@@ -124,50 +133,27 @@ struct MixDetail: View {
     let player: SongPlayer
     let mix: Mix
     @Environment(\.dismiss) private var dismiss
-    @State private var tracks: [Track] = []
-    @State private var query = ""
+    @State private var loaded = false
 
     private var songs: [Track] {
-        mix.songs.compactMap { url in tracks.first { $0.id.lastPathComponent == url.lastPathComponent } }
+        let known = Dictionary(player.library.map { ($0.id.lastPathComponent, $0) }) { first, _ in first }
+        return mix.songs.compactMap { known[$0.lastPathComponent] }
     }
 
     var body: some View {
         NavigationStack {
-            List {
-                CoverHeader(key: "mix-" + mix.name, tracks: songs, colors: mix.colors.map { Theme.hex($0) })
-                    .listRowBackground(Color.clear)
-                HStack(spacing: 16) {
-                    Button("Play", systemImage: "play.fill") { play(songs.map(\.id)) }
-                        .buttonStyle(.glassProminent).tint(Theme.accent)
-                    Button("Shuffle", systemImage: "shuffle") { play(songs.map(\.id).shuffled()) }
-                        .buttonStyle(.glass)
-                }
-                .frame(maxWidth: .infinity)
-                .listRowBackground(Color.clear)
-                ForEach(songs.filter { query.isEmpty || $0.title.localizedStandardContains(query) }) { track in
-                    Button {
-                        let all = songs.map(\.id)
-                        let start = all.firstIndex(of: track.id) ?? 0
-                        play(Array(all[start...] + all[..<start]))
-                    } label: {
-                        TrackRow(track: track)
-                    }
-                    .listRowBackground(Color.white.opacity(0.1))
-                }
-            }
-            .scrollContentBackground(.hidden)
-            .background { MusicBoxBackground() }
+            CollectionList(key: "mix-" + mix.name, songs: songs, colors: mix.colors.map { Theme.hex($0) }, loaded: loaded, play: { urls in
+                Task { await player.play(queue: urls) }
+            })
             .navigationTitle(mix.name)
-            .searchable(text: $query, prompt: "Search this mix")
             .toolbar {
                 Button("Done") { dismiss() }
             }
-            .task { tracks = await player.tracks() }
+            .task {
+                _ = await player.tracks()
+                loaded = true
+            }
         }
         .fontDesign(.rounded)
-    }
-
-    private func play(_ urls: [URL]) {
-        Task { await player.play(queue: urls) }
     }
 }

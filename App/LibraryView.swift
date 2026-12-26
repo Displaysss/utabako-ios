@@ -29,13 +29,18 @@ struct LibraryView: View {
                 Spacer()
                 SquareButton(symbol: "square.and.arrow.down", label: "Import from Files", action: addSongs)
             }
-            LazyVGrid(columns: [GridItem(spacing: 14, alignment: .top), GridItem(alignment: .top)], spacing: 14) {
-                tile("Favourites", [0xFF78AA, 0x2B1B3D]) { list = .favourites }
-                tile("Recently added", [0x34D9C8, 0x0A0F1E]) { list = .recent }
-                tile("Playlists", [0x4F8CFF, 0x8F7BFF]) { showingPlaylists = true }
-                tile("Downloads", [0xFFC266, 0x7A3B4F], action: nil)
+            ScrollView {
+                LazyVStack(spacing: 22) {
+                    LazyVGrid(columns: [GridItem(spacing: 14, alignment: .top), GridItem(alignment: .top)], spacing: 14) {
+                        tile("Favourites", [0xFF78AA, 0x2B1B3D]) { list = .favourites }
+                        tile("Recently added", [0x34D9C8, 0x0A0F1E]) { list = .recent }
+                        tile("Playlists", [0x4F8CFF, 0x8F7BFF]) { showingPlaylists = true }
+                        tile("Downloads", [0xFFC266, 0x7A3B4F], action: nil)
+                    }
+                    LibrarySongs(player: player)
+                }
             }
-            Spacer(minLength: 0)
+            .scrollIndicators(.hidden)
         }
         .sheet(isPresented: $showingPlaylists) {
             PlaylistsView(player: player)

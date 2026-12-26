@@ -66,72 +66,54 @@ struct PlaylistDetail: View {
     let player: SongPlayer
     let id: UUID
     @State private var store = PlaylistStore.shared
-    @State private var tracks: [Track] = []
-    @State private var query = ""
     @State private var adding = false
+    @State private var loaded = false
 
     private var list: Playlist? {
         store.lists.first { $0.id == id }
     }
 
     private var songs: [Track] {
-        let names = list?.songs ?? []
-        return names.compactMap { name in tracks.first { $0.id.lastPathComponent == name } }
+        let known = Dictionary(player.library.map { ($0.id.lastPathComponent, $0) }) { first, _ in first }
+        return (list?.songs ?? []).compactMap { known[$0] }
     }
 
     var body: some View {
-        List {
-            CoverHeader(key: id.uuidString, tracks: songs)
-                .listRowBackground(Color.clear)
-            HStack(spacing: 16) {
-                Button("Play", systemImage: "play.fill") { play(songs.map(\.id)) }
-                    .buttonStyle(.glassProminent).tint(Theme.accent)
-                Button("Shuffle", systemImage: "shuffle") { play(songs.map(\.id).shuffled()) }
-                    .buttonStyle(.glass)
-            }
-            .frame(maxWidth: .infinity)
-            .listRowBackground(Color.clear)
-            ForEach(songs.filter { query.isEmpty || $0.title.localizedStandardContains(query) }) { track in
-                Button {
-                    let all = songs.map(\.id)
-                    let start = all.firstIndex(of: track.id) ?? 0
-                    play(Array(all[start...] + all[..<start]))
-                } label: {
-                    TrackRow(track: track)
-                }
-                .listRowBackground(Color.white.opacity(0.1))
-                .swipeActions {
-                    Button("Remove", role: .destructive) { store.toggle(track.id.lastPathComponent, in: id) }
-                }
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background { MusicBoxBackground() }
+        CollectionList(key: id.uuidString, songs: songs, loaded: loaded, play: { urls in
+            Task { await player.play(queue: urls) }
+        }, remove: { track in
+            store.toggle(track.id.lastPathComponent, in: id)
+        })
         .navigationTitle(list?.name ?? "Playlist")
-        .searchable(text: $query, prompt: "Search this playlist")
         .toolbar {
             Button("Add songs", systemImage: "plus") { adding = true }
         }
         .sheet(isPresented: $adding) {
-            List(tracks) { track in
-                Button {
-                    store.toggle(track.id.lastPathComponent, in: id)
-                } label: {
-                    HStack {
-                        TrackRow(track: track)
-                        Spacer()
-                        if list?.songs.contains(track.id.lastPathComponent) == true {
-                            Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+            NavigationStack {
+                List(player.library) { track in
+                    Button {
+                        store.toggle(track.id.lastPathComponent, in: id)
+                    } label: {
+                        HStack {
+                            TrackRow(track: track)
+                            Spacer()
+                            if list?.songs.contains(track.id.lastPathComponent) == true {
+                                Image(systemName: "checkmark").foregroundStyle(Theme.accent)
+                            }
                         }
                     }
                 }
+                .navigationTitle("Add songs")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    Button("Done") { adding = false }
+                }
             }
         }
-        .task { tracks = await player.tracks() }
-    }
-
-    private func play(_ urls: [URL]) {
-        Task { await player.play(queue: urls) }
+        .task {
+            _ = await player.tracks()
+            loaded = true
+        }
     }
 }
 

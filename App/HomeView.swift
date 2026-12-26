@@ -2,13 +2,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum Page: CaseIterable {
-    case box, library, discover, settings
+    case box, library, discover, recap, settings
 
     var title: String {
         switch self {
         case .box: "Music box"
         case .library: "Library"
         case .discover: "Discover"
+        case .recap: "Recap"
         case .settings: "Settings"
         }
     }
@@ -18,6 +19,7 @@ enum Page: CaseIterable {
         case .box: "opticaldisc"
         case .library: "square.grid.2x2"
         case .discover: "sparkles"
+        case .recap: "chart.bar"
         case .settings: "gearshape"
         }
     }
@@ -40,6 +42,9 @@ struct HomeView: View {
                 miniPlayer
             case .discover:
                 DiscoverView(player: player)
+                miniPlayer
+            case .recap:
+                RecapView(player: player)
                 miniPlayer
             case .settings:
                 SettingsView(player: player, asTab: true)

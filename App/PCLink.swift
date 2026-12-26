@@ -143,6 +143,7 @@ final class PCLink {
     private(set) var syncing = false
     private(set) var syncStatus = ""
     @ObservationIgnored private var token = PCToken.read()
+    @ObservationIgnored private var pollProblem = ""
 
     func autoSync(_ pasted: String, player: SongPlayer) async {
         let name = player.fileName
@@ -249,16 +250,28 @@ final class PCLink {
 
     func poll(player: SongPlayer) async {
         guard paired, !busy else { return }
+        var problem = ""
         for item in downloads where !item.finished {
             do {
                 try await update(item, player: player)
             } catch is CancellationError {
                 return
+            } catch let error as URLError {
+                if error.code == .cancelled {
+                    return
+                }
+                problem = error.localizedDescription
+                break
             } catch {
-                status = error.localizedDescription
-                return
+                problem = "\(item.title): \(error.localizedDescription)"
             }
         }
+        if !problem.isEmpty {
+            status = problem
+        } else if status == pollProblem {
+            status = ""
+        }
+        pollProblem = problem
     }
 
     private func update(_ item: PCDownload, player: SongPlayer) async throws {
@@ -333,13 +346,19 @@ final class PCLink {
             UIApplication.shared.isIdleTimerDisabled = true
             defer { UIApplication.shared.isIdleTimerDisabled = false }
             var count = 0
+            var problems: [String] = []
             for song in wanted where !song.onPhone {
                 self.status = "Getting \(count + 1): \(song.title)"
-                try await self.save(song)
-                count += 1
-                self.saved += 1
+                do {
+                    try await self.save(song)
+                    count += 1
+                    self.saved += 1
+                } catch let error as PCError {
+                    problems.append(error.localizedDescription)
+                }
             }
-            self.status = count == 1 ? "Added 1 song" : "Added \(count) songs"
+            let added = count == 1 ? "Added 1 song" : "Added \(count) songs"
+            self.status = problems.first.map { "\(added). \(problems.count) failed: \($0)" } ?? added
         }
         await player.refreshSongs()
     }
@@ -385,7 +404,10 @@ final class PCLink {
     }
 
     private func request(_ path: String) throws -> URLRequest {
-        let host = address.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "http://", with: "")
+        let host = address.trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: "https://", with: "")
+            .replacingOccurrences(of: "http://", with: "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !host.isEmpty,
               let url = URL(string: "http://\(host.contains(":") ? host : host + ":47800")/\(path)") else {
             throw PCError(errorDescription: "Type the address shown on your PC.")
