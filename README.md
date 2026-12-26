@@ -20,7 +20,7 @@
 
 ---
 
-## 📱 A look inside
+##  A look inside
 
 <table>
 <tr>
@@ -33,19 +33,19 @@
 
 <p align="center"><sub>Previews drawn from the app's design, with made-up songs.</sub></p>
 
-## ✨ Features
+##  Features
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### 🎵 Music box
+###  Music box
 A cover inside a progress ring you can drag to seek. Add a muted **MV loop** to any song.
 
 </td>
 <td width="50%" valign="top">
 
-### 🎤 Sing along
+###  Sing along
 Timed lyrics in **Japanese, romaji or both**, plus a floating lyrics window over other apps.
 
 </td>
@@ -53,13 +53,13 @@ Timed lyrics in **Japanese, romaji or both**, plus a floating lyrics window over
 <tr>
 <td valign="top">
 
-### 📚 Library
+###  Library
 Your **Top 10**, every song from A to Z, favourites, recently added and your own playlists.
 
 </td>
 <td valign="top">
 
-### 🔮 Discover
+###  Discover
 Mixes built from what you play: *On repeat*, *Forgotten gems*, *Morning*, *Night* and more.
 
 </td>
@@ -67,13 +67,13 @@ Mixes built from what you play: *On repeat*, *Forgotten gems*, *Morning*, *Night
 <tr>
 <td valign="top">
 
-### 📊 Recap
+###  Recap
 Your top songs and artists for the last 7 days, 30 days, this year or all time.
 
 </td>
 <td valign="top">
 
-### 🎨 Make it yours
+###  Make it yours
 Accent colour wheel, your own background picture, custom covers and five app icons.
 
 </td>
@@ -81,20 +81,20 @@ Accent colour wheel, your own background picture, custom covers and five app ico
 <tr>
 <td valign="top">
 
-### ⏱️ Lyric timing
+###  Lyric timing
 Tap along to time a song yourself, or let your PC **auto sync** it.
 
 </td>
 <td valign="top">
 
-### 🏷️ Your files
+###  Your files
 Import MP3, M4A, AAC or WAV. Edit tags and covers, and set a sleep timer.
 
 </td>
 </tr>
 </table>
 
-## 📲 Install
+##  Install
 
 Utabako is not on the App Store, so you sideload it with [SideStore](https://sidestore.io).
 
@@ -109,7 +109,7 @@ Utabako is not on the App Store, so you sideload it with [SideStore](https://sid
 
 **Or by hand:** download `Utabako.ipa` from the [latest release](https://github.com/Displaysss/utabako-ios/releases/latest) and open it in SideStore.
 
-## 💻 Connect your PC
+##  Connect your PC
 
 The [Utabako PC app](https://github.com/Displaysss/Utabako) can send songs to your iPhone, download new ones and time lyrics for you.
 
@@ -121,14 +121,14 @@ The [Utabako PC app](https://github.com/Displaysss/Utabako) can send songs to yo
 > [!NOTE]
 > The connection is plain HTTP meant for your home network. Don't pair on public Wi-Fi.
 
-## 🧩 Widgets
+##  Widgets
 
 | Where | Widgets |
 | --- | --- |
 | Home Screen | Player · Lyrics · Big cover · Up next · Mixes |
 | Lock Screen | Song · Play · Lyric line |
 
-## 🛠 Build it yourself
+##  Build it yourself
 
 Every push builds an unsigned IPA with [GitHub Actions](.github/workflows/ipa.yml), so no Mac is needed. Pushes to `main` also publish a release.
 
@@ -148,4 +148,4 @@ Shared/     code used by both
 
 ---
 
-<p align="center">Made for people who sing along 🎶</p>
+
