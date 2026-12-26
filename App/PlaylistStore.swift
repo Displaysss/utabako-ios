@@ -36,6 +36,7 @@ final class PlaylistStore {
 
     func delete(_ id: UUID) {
         lists.removeAll { $0.id == id }
+        CoverStore.shared.remove(id.uuidString)
         save()
     }
 

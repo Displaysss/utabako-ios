@@ -14,10 +14,18 @@ enum Theme {
 
 struct MusicBoxBackground: View {
     var body: some View {
+        let store = BackgroundStore.shared
         ZStack {
             Theme.ink
-            RadialGradient(colors: [Theme.hex(0x17504C), .clear], center: UnitPoint(x: 0.15, y: 0.12), startRadius: 0, endRadius: 380)
-            RadialGradient(colors: [Theme.hex(0x2B1B3D), .clear], center: UnitPoint(x: 0.95, y: 0.6), startRadius: 0, endRadius: 380)
+            if let image = store.image {
+                Color.clear
+                    .overlay { Image(uiImage: image).resizable().scaledToFill() }
+                    .clipped()
+                Theme.ink.opacity(store.dim)
+            } else {
+                RadialGradient(colors: [Theme.hex(0x17504C), .clear], center: UnitPoint(x: 0.15, y: 0.12), startRadius: 0, endRadius: 380)
+                RadialGradient(colors: [Theme.hex(0x2B1B3D), .clear], center: UnitPoint(x: 0.95, y: 0.6), startRadius: 0, endRadius: 380)
+            }
         }
         .ignoresSafeArea()
     }

@@ -28,6 +28,7 @@ struct PCResult: Decodable, Identifiable, Sendable {
     let title: String
     let artist: String
     let detail: String
+    let cover: String?
 }
 
 struct PCDownload: Codable, Identifiable, Sendable {
@@ -45,6 +46,11 @@ struct PCDownload: Codable, Identifiable, Sendable {
 
 private struct PCResults: Decodable {
     let songs: [PCResult]
+}
+
+private struct PCTaste: Encodable {
+    let artists: [String]
+    let have: [String]
 }
 
 private struct PCQueued: Decodable {
@@ -128,6 +134,8 @@ final class PCLink {
     private(set) var status = ""
     private(set) var saved = 0
     private(set) var results: [PCResult] = []
+    private(set) var suggestions: [PCResult] = []
+    private(set) var looking = false
     private(set) var downloads: [PCDownload] = (UserDefaults.standard.data(forKey: "pcDownloads")
         .flatMap { try? JSONDecoder().decode([PCDownload].self, from: $0) }) ?? [] {
         didSet { UserDefaults.standard.set(try? JSONEncoder().encode(downloads), forKey: "pcDownloads") }
@@ -185,15 +193,41 @@ final class PCLink {
         }
     }
 
-    func search(_ text: String) async {
-        await work {
+    func clearResults() {
+        results = []
+        looking = false
+        status = ""
+    }
+
+    func find(_ text: String) async {
+        looking = true
+        do {
             var parts = URLComponents()
             parts.queryItems = [URLQueryItem(name: "q", value: text)]
             let query = (parts.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
-            let found = try await self.data(self.request("search?\(query)"))
-            self.results = try JSONDecoder().decode(PCResults.self, from: found).songs
-            if self.results.isEmpty {
-                self.status = "Nothing found."
+            let body = try await data(request("search?\(query)"))
+            try Task.checkCancellation()
+            results = try JSONDecoder().decode(PCResults.self, from: body).songs
+            status = results.isEmpty ? "Nothing found." : ""
+        } catch {
+            if Task.isCancelled {
+                return
+            }
+            status = error.localizedDescription
+        }
+        looking = false
+    }
+
+    func suggest(artists: [String], have: [String]) async {
+        guard paired, !artists.isEmpty else { return }
+        do {
+            var ask = try request("discover")
+            ask.httpMethod = "POST"
+            ask.httpBody = try JSONEncoder().encode(PCTaste(artists: artists, have: Array(have.prefix(1000))))
+            suggestions = try JSONDecoder().decode(PCResults.self, from: try await data(ask)).songs
+        } catch {
+            if !Task.isCancelled {
+                status = error.localizedDescription
             }
         }
     }
@@ -289,6 +323,7 @@ final class PCLink {
         paired = false
         songs = []
         results = []
+        suggestions = []
         downloads = []
         status = ""
     }

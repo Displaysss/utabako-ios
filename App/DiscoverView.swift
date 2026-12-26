@@ -56,6 +56,7 @@ struct DiscoverView: View {
     let player: SongPlayer
     @State private var mixes: [Mix] = []
     @State private var opened: Mix?
+    @State private var tracks: [Track] = []
 
     var body: some View {
         VStack(spacing: 18) {
@@ -63,20 +64,34 @@ struct DiscoverView: View {
                 .font(.system(size: 32, weight: .bold, design: .rounded))
                 .frame(maxWidth: .infinity, alignment: .leading)
             ScrollView {
-                LazyVGrid(columns: [GridItem(spacing: 14), GridItem()], spacing: 14) {
-                    ForEach(mixes) { mix in
-                        tile(mix)
+                VStack(spacing: 22) {
+                    LazyVGrid(columns: [GridItem(spacing: 14), GridItem()], spacing: 14) {
+                        ForEach(mixes) { mix in
+                            tile(mix)
+                        }
                     }
+                    PCBrowse(player: player, tracks: tracks)
                 }
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
         .onAppear {
             mixes = Mix.build(from: player.allSongs(), plays: PlayHistory.all)
         }
+        .task(id: PCLink.shared.saved) {
+            tracks = await player.tracks()
+            if PCLink.shared.saved > 0 {
+                mixes = Mix.build(from: player.allSongs(), plays: PlayHistory.all)
+            }
+        }
         .sheet(item: $opened) { mix in
             MixDetail(player: player, mix: mix)
         }
+    }
+
+    private func top(_ mix: Mix) -> [Track] {
+        mix.songs.prefix(4).compactMap { url in tracks.first { $0.id.lastPathComponent == url.lastPathComponent } }
     }
 
     private func tile(_ mix: Mix) -> some View {
@@ -91,9 +106,14 @@ struct DiscoverView: View {
             .foregroundStyle(.white)
             .padding(14)
             .frame(maxWidth: .infinity, minHeight: 136, alignment: .leading)
-            .background(
-                LinearGradient(colors: mix.colors.map { Theme.hex($0) }, startPoint: .topLeading, endPoint: .bottomTrailing),
-                in: .rect(cornerRadius: 24))
+            .background {
+                ZStack {
+                    CoverArt(key: "mix-" + mix.name, tracks: top(mix), colors: mix.colors.map { Theme.hex($0) })
+                    LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                }
+                .clipShape(.rect(cornerRadius: 24))
+            }
+            .contentShape(.rect(cornerRadius: 24))
         }
         .disabled(mix.songs.isEmpty)
         .opacity(mix.songs.isEmpty ? 0.5 : 1)
@@ -114,6 +134,8 @@ struct MixDetail: View {
     var body: some View {
         NavigationStack {
             List {
+                CoverHeader(key: "mix-" + mix.name, tracks: songs, colors: mix.colors.map { Theme.hex($0) })
+                    .listRowBackground(Color.clear)
                 HStack(spacing: 16) {
                     Button("Play", systemImage: "play.fill") { play(songs.map(\.id)) }
                         .buttonStyle(.glassProminent).tint(Theme.accent)

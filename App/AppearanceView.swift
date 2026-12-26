@@ -26,17 +26,33 @@ final class ThemeStore {
 
 struct AppearanceView: View {
     var body: some View {
-        VStack(spacing: 32) {
-            Text("Appearance").font(.system(size: 32, weight: .bold, design: .rounded))
-            ColorWheel(theme: ThemeStore.shared)
-            Button("Back to teal") { ThemeStore.shared.reset() }
-                .buttonStyle(.glass)
-            Spacer()
+        ScrollView {
+            VStack(spacing: 24) {
+                Text("Appearance").font(.system(size: 32, weight: .bold, design: .rounded))
+                ColorWheel(theme: ThemeStore.shared)
+                Button("Back to teal") { ThemeStore.shared.reset() }
+                    .buttonStyle(.glass)
+                picture
+            }
+            .padding(24)
+            .frame(maxWidth: .infinity)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
         .background { MusicBoxBackground() }
         .presentationDragIndicator(.visible)
+    }
+
+    private var picture: some View {
+        @Bindable var store = BackgroundStore.shared
+        return VStack(spacing: 12) {
+            Text("Background").font(.headline)
+            PhotoButton(title: "Choose a picture") { try BackgroundStore.shared.set($0) }
+            if store.image != nil {
+                Text("Darkness").font(.footnote).foregroundStyle(Theme.soft)
+                Slider(value: $store.dim, in: 0...0.85)
+                Button("Remove picture") { store.remove() }
+                    .buttonStyle(.glass)
+            }
+        }
     }
 }
 

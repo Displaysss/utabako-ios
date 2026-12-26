@@ -6,6 +6,7 @@ struct PlaylistsView: View {
     @State private var query = ""
     @State private var naming = false
     @State private var name = ""
+    @State private var tracks: [Track] = []
 
     private var shown: [Playlist] {
         query.isEmpty ? store.lists : store.lists.filter { $0.name.localizedStandardContains(query) }
@@ -20,7 +21,10 @@ struct PlaylistsView: View {
                 ForEach(shown) { list in
                     NavigationLink(value: list.id) {
                         HStack(spacing: 12) {
-                            Sleeve(data: nil, progress: 0, size: 50)
+                            CoverArt(key: list.id.uuidString,
+                                     tracks: list.songs.compactMap { name in tracks.first { $0.id.lastPathComponent == name } })
+                                .frame(width: 50, height: 50)
+                                .clipShape(.rect(cornerRadius: 14))
                             VStack(alignment: .leading) {
                                 Text(list.name).fontWeight(.semibold)
                                 Text("\(list.songs.count) songs").font(.footnote).foregroundStyle(Theme.soft)
@@ -34,6 +38,7 @@ struct PlaylistsView: View {
                 }
             }
             .listRowSpacing(10)
+            .task { tracks = await player.tracks() }
             .scrollContentBackground(.hidden)
             .background { MusicBoxBackground() }
             .navigationTitle("Playlists")
@@ -76,6 +81,8 @@ struct PlaylistDetail: View {
 
     var body: some View {
         List {
+            CoverHeader(key: id.uuidString, tracks: songs)
+                .listRowBackground(Color.clear)
             HStack(spacing: 16) {
                 Button("Play", systemImage: "play.fill") { play(songs.map(\.id)) }
                     .buttonStyle(.glassProminent).tint(Theme.accent)
