@@ -10,9 +10,7 @@ struct CollectionList: View {
     @State private var query = ""
 
     private var shown: [Track] {
-        query.isEmpty ? songs : songs.filter {
-            $0.title.localizedStandardContains(query) || $0.artist.localizedStandardContains(query)
-        }
+        query.isEmpty ? songs : songs.filter { $0.matches(query) }
     }
 
     var body: some View {
@@ -63,6 +61,7 @@ struct CollectionList: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .queueMenu(SongPlayer.shared, track.id)
             if let remove {
                 Button("Remove \(track.title)", systemImage: "minus.circle") { remove(track) }
                     .labelStyle(.iconOnly)

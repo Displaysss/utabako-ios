@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 struct Playlist: Codable, Identifiable, Hashable {
     var id = UUID()
@@ -37,6 +38,27 @@ final class PlaylistStore {
     func delete(_ id: UUID) {
         lists.removeAll { $0.id == id }
         CoverStore.shared.remove(id.uuidString)
+        save()
+    }
+
+    func rename(_ id: UUID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty, let index = lists.firstIndex(where: { $0.id == id }) else { return }
+        lists[index].name = trimmed
+        lists[index].updatedAt = Date()
+        save()
+    }
+
+    func move(from: IndexSet, to: Int) {
+        lists.move(fromOffsets: from, toOffset: to)
+        save()
+    }
+
+    func reorder(_ songs: [String], in id: UUID) {
+        guard let index = lists.firstIndex(where: { $0.id == id }) else { return }
+        let missing = lists[index].songs.filter { !songs.contains($0) }
+        lists[index].songs = songs + missing
+        lists[index].updatedAt = Date()
         save()
     }
 

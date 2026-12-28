@@ -17,14 +17,23 @@ final class SongPlayer {
     private(set) var fileName = ""
     private(set) var video: URL?
     private(set) var sleepMinutes = 0
+    private(set) var loop = UserDefaults.standard.string(forKey: "loop") ?? "all"
     private(set) var library: [Track] = []
+    private(set) var upcoming: [URL] = []
+    private(set) var songOffset = 0.0
+    var lyricsOffset: Double {
+        UserDefaults.standard.double(forKey: "offset") + songOffset
+    }
     @ObservationIgnored private var trackCache: [URL: (stamp: String, track: Track)] = [:]
     @ObservationIgnored private var request = 0
     @ObservationIgnored private var loading = false
     @ObservationIgnored private var resumeAfterInterruption = false
-    @ObservationIgnored var autoAdvance = true
+    @ObservationIgnored var autoAdvance = true {
+        didSet { applyLoop() }
+    }
     @ObservationIgnored private var sleepEnd: Date?
-    @ObservationIgnored private var audio: AVAudioPlayer?
+    @ObservationIgnored private var audio: EQPlayer?
+    @ObservationIgnored private var outgoing: EQPlayer?
     @ObservationIgnored private var files: [URL] = []
     @ObservationIgnored private var index = 0
     @ObservationIgnored private var queue: [String]? {
@@ -51,6 +60,7 @@ final class SongPlayer {
     private func interrupted(type: UInt?, options: UInt) {
         guard let type, let kind = AVAudioSession.InterruptionType(rawValue: type) else { return }
         if kind == .began {
+            stopOutgoing()
             resumeAfterInterruption = wantsPlay
             wantsPlay = false
             isPlaying = false
@@ -155,6 +165,7 @@ final class SongPlayer {
         }
         guard let audio else { return }
         if audio.isPlaying {
+            stopOutgoing()
             audio.pause()
             wantsPlay = false
             isPlaying = false
@@ -248,6 +259,35 @@ final class SongPlayer {
         }
     }
 
+    func applyEQ() {
+        audio?.applyEQ()
+        outgoing?.applyEQ()
+    }
+
+    private var songOffsets: [String: Double] {
+        UserDefaults.standard.dictionary(forKey: "songOffsets") as? [String: Double] ?? [:]
+    }
+
+    func setSongOffset(_ value: Double) {
+        guard !fileName.isEmpty else { return }
+        songOffset = (min(max(value, -10), 10) * 10).rounded() / 10
+        var saved = songOffsets
+        saved[fileName] = songOffset == 0 ? nil : songOffset
+        UserDefaults.standard.set(saved, forKey: "songOffsets")
+        current = LyricLine(time: -1)
+        refresh()
+    }
+
+    func cycleLoop() {
+        loop = loop == "off" ? "all" : loop == "all" ? "one" : "off"
+        UserDefaults.standard.set(loop, forKey: "loop")
+        applyLoop()
+    }
+
+    private func applyLoop() {
+        audio?.numberOfLoops = loop == "one" && autoAdvance ? -1 : 0
+    }
+
     func setSleep(_ minutes: Int) {
         sleepMinutes = minutes
         sleepEnd = minutes > 0 ? Date().addingTimeInterval(Double(minutes) * 60) : nil
@@ -264,10 +304,21 @@ final class SongPlayer {
                     toggle()
                 }
             }
+            if outgoing?.isPlaying == false {
+                stopOutgoing()
+            }
+            if !loading, let audio, case let fade = crossfadeLength(audio), fade > 0 {
+                index = (index + 1) % files.count
+                await load(fade: fade)
+            }
             if !loading, let audio {
-                if autoAdvance && wantsPlay && !audio.isPlaying && audio.currentTime == 0 {
+                let ended = wantsPlay && !audio.isPlaying && audio.currentTime == 0
+                if ended && autoAdvance && !(loop == "off" && index == files.count - 1) {
                     await skip(1)
                 } else {
+                    if ended && autoAdvance {
+                        wantsPlay = false
+                    }
                     if isPlaying != audio.isPlaying {
                         isPlaying = audio.isPlaying
                         refresh()
@@ -277,7 +328,7 @@ final class SongPlayer {
                         counted = true
                         PlayHistory.add(fileName)
                     }
-                    let next = song.lines.last { $0.time <= audio.currentTime + 0.3 + UserDefaults.standard.double(forKey: "offset") } ?? LyricLine(time: -1)
+                    let next = song.lines.last { $0.time <= audio.currentTime + 0.3 + lyricsOffset } ?? LyricLine(time: -1)
                     if next.time != current.time {
                         current = next
                         refresh()
@@ -306,7 +357,9 @@ final class SongPlayer {
             let name = url.deletingPathExtension().lastPathComponent
             let title = info.map { $0.title == "Test song" ? name : $0.title } ?? name
             let track = Track(id: url, title: title, artist: info?.artist ?? "", art: thumbnail(info?.cover, side: 156, limit: 20000),
-                              added: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast)
+                              added: (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast,
+                              search: SongSearch.index([title, info?.artist ?? "", info?.album ?? ""]),
+                              album: info?.album ?? "")
             trackCache[url] = (stamp, track)
             list.append(track)
         }
@@ -345,6 +398,34 @@ final class SongPlayer {
         await load()
     }
 
+    func setUpcoming(_ coming: [URL]) async {
+        guard files.indices.contains(index) else { return }
+        files = Array(files[...index]) + coming
+        queue = files.map(\.lastPathComponent)
+        await loadUpNext()
+        refresh()
+    }
+
+    func enqueue(_ url: URL, next: Bool) async {
+        guard files.indices.contains(index) else { return }
+        let current = files[index]
+        guard url != current else { return }
+        var played = Array(files[..<index])
+        var coming = Array(files[(index + 1)...])
+        played.removeAll { $0 == url }
+        coming.removeAll { $0 == url }
+        coming.insert(url, at: next ? 0 : coming.count)
+        files = played + [current]
+        index = played.count
+        await setUpcoming(coming)
+    }
+
+    func delete(all urls: Set<URL>) async {
+        for url in urls.sorted(by: { a, _ in a.lastPathComponent != fileName }) {
+            await delete(url)
+        }
+    }
+
     func delete(_ url: URL) async {
         let wasCurrent = files.indices.contains(index) && files[index] == url
         do {
@@ -360,6 +441,9 @@ final class SongPlayer {
             try? FileManager.default.removeItem(at: old)
         }
         PlaylistStore.shared.forget(url.lastPathComponent)
+        var offsets = songOffsets
+        offsets[url.lastPathComponent] = nil
+        UserDefaults.standard.set(offsets, forKey: "songOffsets")
         trackCache[url] = nil
         library.removeAll { $0.id == url }
         scan()
@@ -368,6 +452,7 @@ final class SongPlayer {
             scan()
         }
         if wasCurrent {
+            stopOutgoing()
             audio?.stop()
             audio = nil
             wantsPlay = false
@@ -395,9 +480,9 @@ final class SongPlayer {
         NowPlaying.show(song, current, elapsed: audio.currentTime, duration: audio.duration, playing: audio.isPlaying)
     }
 
-    private func updateWidget(_ audio: AVAudioPlayer) {
+    private func updateWidget(_ audio: EQPlayer) {
         let settings = UserDefaults.standard
-        let offset = settings.double(forKey: "offset")
+        let offset = lyricsOffset
         let shows = settings.string(forKey: "lyrics") ?? "both"
         let accent = WidgetFeed.accent()
         let stamp = song.lines.reduce(0) { $0 + $1.time }
@@ -437,7 +522,22 @@ final class SongPlayer {
         index = playing.flatMap { files.firstIndex(of: $0) } ?? min(index, max(files.count - 1, 0))
     }
 
-    private func load() async {
+    private func stopOutgoing() {
+        outgoing?.stop()
+        outgoing = nil
+        audio?.volume = 1
+    }
+
+    private func crossfadeLength(_ audio: EQPlayer) -> Double {
+        let seconds = UserDefaults.standard.double(forKey: "crossfade")
+        let last = loop == "off" && index == files.count - 1
+        guard seconds > 0, autoAdvance, wantsPlay, audio.isPlaying, loop != "one", !last,
+              files.count > 1, audio.duration > seconds * 2 else { return 0 }
+        let left = audio.duration - audio.currentTime
+        return left <= seconds ? left : 0
+    }
+
+    private func load(fade: Double = 0) async {
         guard files.indices.contains(index) else { return }
         request += 1
         let mine = request
@@ -449,12 +549,20 @@ final class SongPlayer {
             if info.title == "Test song" {
                 info.title = url.deletingPathExtension().lastPathComponent
             }
-            let next = try AVAudioPlayer(contentsOf: url)
-            audio?.stop()
+            let next = try EQPlayer(contentsOf: url)
+            stopOutgoing()
+            if fade > 0, wantsPlay, audio?.isPlaying == true {
+                outgoing = audio
+                next.volume = 0
+            } else {
+                audio?.stop()
+            }
             audio = next
+            applyLoop()
             song = info
             duration = next.duration
             fileName = url.lastPathComponent
+            songOffset = songOffsets[fileName] ?? 0
             counted = false
             UserDefaults.standard.set(fileName, forKey: "lastSong")
             video = clip(for: fileName)
@@ -463,6 +571,10 @@ final class SongPlayer {
             loading = false
             if wantsPlay {
                 start()
+                if let old = outgoing {
+                    next.setVolume(1, fadeDuration: fade)
+                    old.setVolume(0, fadeDuration: fade)
+                }
             } else {
                 isPlaying = false
             }
@@ -473,6 +585,7 @@ final class SongPlayer {
         } catch {
             guard mine == request else { return }
             loading = false
+            stopOutgoing()
             audio?.stop()
             audio = nil
             wantsPlay = false
@@ -482,6 +595,7 @@ final class SongPlayer {
     }
 
     private func loadUpNext() async {
+        upcoming = Array(files.dropFirst(index + 1))
         var found: [NowSnapshot.Song] = []
         let count = min(3, files.count - 1)
         if count > 0 {

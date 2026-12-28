@@ -5,15 +5,25 @@ struct MusicBoxView: View {
     let addSongs: () -> Void
     @State private var side: CGFloat = 264
     @State private var styling = false
+    @State private var queueing = false
+    @State private var reading = false
     @AppStorage("mvLoop") private var showClip = true
     @Environment(\.scenePhase) private var scene
     @AppStorage("lyrics") private var shown = "both"
+
+    @State private var scrub: Double?
+    @GestureState private var dragging = false
+
+    private var progress: Double {
+        scrub ?? (player.duration > 0 ? player.position / player.duration : 0)
+    }
 
     var body: some View {
         VStack(spacing: 18) {
             HStack {
                 Text("Music box").font(.system(size: 32, weight: .bold, design: .rounded))
                 Spacer()
+                SquareButton(symbol: "list.bullet", label: "Queue") { queueing = true }
                 SquareButton(symbol: "gearshape", label: "Settings") { styling = true }
             }
             if let video = player.video, showClip {
@@ -22,8 +32,10 @@ struct MusicBoxView: View {
                     .frame(height: side)
                     .clipShape(.rect(cornerRadius: 28))
             } else {
-                Sleeve(data: player.song.cover, progress: player.duration > 0 ? player.position / player.duration : 0, size: side)
-                    .gesture(DragGesture(minimumDistance: 10).onChanged { seek(to: $0.location) })
+                Sleeve(data: player.song.cover, progress: progress, size: side)
+                    .gesture(DragGesture(minimumDistance: 10)
+                        .updating($dragging) { _, held, _ in held = true }
+                        .onChanged { drag(around: $0.location) })
             }
             HStack {
                 VStack(alignment: .leading) {
@@ -31,6 +43,11 @@ struct MusicBoxView: View {
                     Text(player.song.artist.isEmpty ? player.message : player.song.artist).foregroundStyle(Theme.soft).lineLimit(1)
                 }
                 Spacer()
+                SquareButton(symbol: player.loop == "one" ? "repeat.1" : "repeat",
+                             label: player.loop == "off" ? "Loop off" : player.loop == "one" ? "Loop one" : "Loop all",
+                             size: 48, filled: player.loop != "off") {
+                    player.cycleLoop()
+                }
                 SquareButton(symbol: player.isFavorite ? "heart.fill" : "heart", label: "Favourite", size: 48) {
                     player.toggleFavorite()
                 }
@@ -39,29 +56,47 @@ struct MusicBoxView: View {
                 seekBar
             }
             karaoke
-            HStack(spacing: 28) {
+                .onTapGesture { reading = true }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint("Opens full screen lyrics")
+            HStack(spacing: 12) {
                 SquareButton(symbol: "backward.fill", label: "Previous", size: 56) { Task { await player.skip(-1) } }
+                SquareButton(symbol: "gobackward.10", label: "Back 10 seconds", size: 48) { jump(-10) }
                 SquareButton(symbol: player.isPlaying ? "pause.fill" : "play.fill", label: "Play or pause", size: 76, filled: true) {
                     player.toggle()
                 }
+                SquareButton(symbol: "goforward.10", label: "Forward 10 seconds", size: 48) { jump(10) }
                 SquareButton(symbol: "forward.fill", label: "Next", size: 56) { Task { await player.skip(1) } }
             }
             Spacer(minLength: 0)
         }
+        .onChange(of: dragging) { _, held in
+            if !held, let target = scrub {
+                player.seek(to: min(target * player.duration, max(player.duration - 0.5, 0)))
+                scrub = nil
+            }
+        }
+        .sheet(isPresented: $queueing) { QueueView(player: player) }
+        .fullScreenCover(isPresented: $reading) { LyricsView(player: player) }
         .sheet(isPresented: $styling) { SettingsView(player: player) }
-        // The design is 350 points wide inside its margins, with a 264 point cover.
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { side = $0 * 264 / 350 }
     }
 
-    /// Dragging around the ring seeks, clockwise from the top.
-    private func seek(to point: CGPoint) {
-        let turn = atan2(point.x - side / 2, side / 2 - point.y) / (2 * .pi)
-        player.seek(to: (turn < 0 ? turn + 1 : turn) * player.duration)
+    private func jump(_ seconds: Double) {
+        player.seek(to: min(player.position + seconds, max(player.duration - 0.5, 0)))
     }
 
-    /// The clip hides the cover ring, so it gets a bar to seek with.
+    private func drag(around point: CGPoint) {
+        var turn = atan2(point.x - side / 2, side / 2 - point.y) / (2 * .pi)
+        if turn < 0 { turn += 1 }
+        let last = progress
+        if last > 0.75 && turn < 0.25 { turn = 1 }
+        if last < 0.25 && turn > 0.75 { turn = 0 }
+        scrub = turn
+    }
+
     private var seekBar: some View {
-        let done = player.duration > 0 ? player.position / player.duration : 0
+        let done = progress
         return GeometryReader { area in
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.14))
@@ -70,9 +105,11 @@ struct MusicBoxView: View {
             .frame(height: 6)
             .frame(maxHeight: .infinity)
             .contentShape(.rect)
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
-                player.seek(to: drag.location.x / area.size.width * player.duration)
-            })
+            .gesture(DragGesture(minimumDistance: 0)
+                .updating($dragging) { _, held, _ in held = true }
+                .onChanged { drag in
+                    scrub = min(max(drag.location.x / area.size.width, 0), 1)
+                })
         }
         .frame(height: 28)
         .accessibilityElement()

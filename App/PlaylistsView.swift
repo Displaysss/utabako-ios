@@ -36,6 +36,7 @@ struct PlaylistsView: View {
                         Button("Delete", role: .destructive) { store.delete(list.id) }
                     }
                 }
+                .onMove(perform: query.isEmpty ? { store.move(from: $0, to: $1) } : nil)
             }
             .listRowSpacing(10)
             .task { tracks = await player.tracks() }
@@ -67,6 +68,9 @@ struct PlaylistDetail: View {
     let id: UUID
     @State private var store = PlaylistStore.shared
     @State private var adding = false
+    @State private var ordering = false
+    @State private var renaming = false
+    @State private var newName = ""
     @State private var loaded = false
 
     private var list: Playlist? {
@@ -87,6 +91,39 @@ struct PlaylistDetail: View {
         .navigationTitle(list?.name ?? "Playlist")
         .toolbar {
             Button("Add songs", systemImage: "plus") { adding = true }
+            Menu("More", systemImage: "ellipsis") {
+                Button("Rename", systemImage: "pencil") {
+                    newName = list?.name ?? ""
+                    renaming = true
+                }
+                Button("Reorder songs", systemImage: "arrow.up.arrow.down") { ordering = true }
+                    .disabled(songs.count < 2)
+            }
+        }
+        .alert("Rename playlist", isPresented: $renaming) {
+            TextField("Name", text: $newName)
+            Button("Save") { store.rename(id, to: newName) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .sheet(isPresented: $ordering) {
+            NavigationStack {
+                List {
+                    ForEach(songs) { track in
+                        TrackRow(track: track)
+                    }
+                    .onMove { from, to in
+                        var names = songs.map(\.id.lastPathComponent)
+                        names.move(fromOffsets: from, toOffset: to)
+                        store.reorder(names, in: id)
+                    }
+                }
+                .environment(\.editMode, .constant(.active))
+                .navigationTitle("Reorder songs")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    Button("Done") { ordering = false }
+                }
+            }
         }
         .sheet(isPresented: $adding) {
             NavigationStack {

@@ -6,6 +6,8 @@ struct Track: Identifiable {
     let artist: String
     let art: Data?
     let added: Date
+    var search = ""
+    var album = ""
 }
 
 enum SongFilter: String, Identifiable {
@@ -16,49 +18,178 @@ enum SongFilter: String, Identifiable {
     var id: String { rawValue }
 }
 
+enum LibraryTab: String, CaseIterable {
+    case songs = "Songs", albums = "Albums", artists = "Artists", playlists = "Playlists"
+}
+
+enum LibrarySheet: Identifiable {
+    case album(String), artist(String), playlist(UUID), playlists
+
+    var id: String { "\(self)" }
+}
+
 struct LibraryView: View {
     let player: SongPlayer
     @Binding var list: SongFilter?
     let addSongs: () -> Void
-    @State private var showingPlaylists = false
+    @State private var tab = LibraryTab.songs
+    @State private var query = ""
+    @State private var sheet: LibrarySheet?
+    @State private var store = PlaylistStore.shared
+    @AppStorage("albumSort") private var albumSort = "recent"
+
+    private var found: [Track] {
+        query.isEmpty ? player.library : player.library.filter { $0.matches(query) }
+    }
+
+    private var albums: [(name: String, songs: [Track])] {
+        Dictionary(grouping: found.filter { !$0.album.isEmpty }, by: \.album)
+            .map { (name: $0.key, songs: $0.value) }
+            .sorted { a, b in
+                if albumSort == "recent" {
+                    return (a.songs.map(\.added).max() ?? .distantPast) > (b.songs.map(\.added).max() ?? .distantPast)
+                }
+                return a.name.localizedStandardCompare(b.name) == .orderedAscending
+            }
+    }
+
+    private var artists: [(name: String, songs: [Track])] {
+        Dictionary(grouping: found) { $0.artist.isEmpty ? "Unknown artist" : $0.artist }
+            .map { (name: $0.key, songs: $0.value) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 10) {
             HStack {
                 Text("Library").font(.system(size: 32, weight: .bold, design: .rounded))
                 Spacer()
                 SquareButton(symbol: "square.and.arrow.down", label: "Import from Files", action: addSongs)
             }
-            ScrollView {
-                LazyVStack(spacing: 22) {
-                    LazyVGrid(columns: [GridItem(spacing: 14, alignment: .top), GridItem(alignment: .top)], spacing: 14) {
-                        tile("Favourites", [0xFF78AA, 0x2B1B3D]) { list = .favourites }
-                        tile("Recently added", [0x34D9C8, 0x0A0F1E]) { list = .recent }
-                        tile("Playlists", [0x4F8CFF, 0x8F7BFF]) { showingPlaylists = true }
-                        tile("Downloads", [0xFFC266, 0x7A3B4F], action: nil)
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(Theme.soft)
+                TextField("Search your library", text: $query)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+            }
+            .padding(11)
+            .glassEffect(in: .rect(cornerRadius: 16))
+            HStack(spacing: 6) {
+                ForEach(LibraryTab.allCases, id: \.self) { item in
+                    Button {
+                        tab = item
+                    } label: {
+                        Text(item.rawValue)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .frame(maxWidth: .infinity, minHeight: 36)
+                            .foregroundStyle(tab == item ? Theme.ink : .white)
+                            .background(tab == item ? Theme.accent : .white.opacity(0.08), in: .rect(cornerRadius: 14))
                     }
-                    LibrarySongs(player: player)
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(tab == item ? .isSelected : [])
+                }
+            }
+            ScrollView {
+                switch tab {
+                case .songs: LibrarySongs(player: player, query: query) { list = $0 }
+                case .albums: albumGrid
+                case .artists: artistRows
+                case .playlists: playlistRows
                 }
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .sheet(isPresented: $showingPlaylists) {
-            PlaylistsView(player: player)
+        .task { await player.tracks() }
+        .sheet(item: $sheet) { shown in
+            switch shown {
+            case .playlists: PlaylistsView(player: player)
+            case .artist(let name): page { ArtistPage(player: player, name: name) }
+            case .playlist(let id): page { PlaylistDetail(player: player, id: id) }
+            case .album(let name):
+                page {
+                    CollectionList(key: "album-" + name.replacingOccurrences(of: "/", with: "-"),
+                                   songs: player.library.filter { $0.album == name }, loaded: true, play: { urls in
+                        Task { await player.play(queue: urls) }
+                    })
+                    .navigationTitle(name)
+                }
+            }
         }
     }
 
-    private func tile(_ title: String, _ colors: [Int], action: (() -> Void)?) -> some View {
-        Button {
-            action?()
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                RoundedRectangle(cornerRadius: 24)
-                    .fill(LinearGradient(colors: colors.map(Theme.hex), startPoint: .topLeading, endPoint: .bottomTrailing))
-                    .aspectRatio(168.0 / 136.0, contentMode: .fit)
-                Text(title).font(.system(size: 16, weight: .semibold, design: .rounded)).foregroundStyle(.white).lineLimit(1)
+    private func page(@ViewBuilder _ content: () -> some View) -> some View {
+        NavigationStack {
+            content().toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Done") { sheet = nil }
+                }
             }
         }
-        .opacity(action == nil ? 0.55 : 1)
+        .fontDesign(.rounded)
+    }
+
+    private var albumGrid: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Sort", selection: $albumSort) {
+                Text("Recently added").tag("recent")
+                Text("Name").tag("name")
+            }
+            .tint(Theme.soft)
+            if albums.isEmpty {
+                Text("No albums found.").foregroundStyle(Theme.soft)
+            }
+            LazyVGrid(columns: [GridItem(spacing: 14, alignment: .top), GridItem(alignment: .top)], spacing: 16) {
+                ForEach(albums, id: \.name) { album in
+                    Button {
+                        sheet = .album(album.name)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            CoverArt(key: "album-" + album.name.replacingOccurrences(of: "/", with: "-"), tracks: album.songs)
+                                .aspectRatio(1, contentMode: .fit)
+                                .clipShape(.rect(cornerRadius: 22))
+                            Text(album.name).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1)
+                            Text(album.songs.first?.artist ?? "").font(.caption).foregroundStyle(Theme.soft).lineLimit(1)
+                        }
+                        .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var artistRows: some View {
+        LazyVStack(spacing: 6) {
+            ForEach(artists, id: \.name) { artist in
+                row(artist.name, artist.songs.count) { sheet = .artist(artist.name) }
+            }
+        }
+    }
+
+    private var playlistRows: some View {
+        LazyVStack(spacing: 6) {
+            Button("New and edit playlists", systemImage: "plus") { sheet = .playlists }
+                .buttonStyle(.glass)
+            ForEach(store.lists.filter { query.isEmpty || $0.name.localizedStandardContains(query) }) { item in
+                row(item.name, item.songs.count) { sheet = .playlist(item.id) }
+            }
+        }
+    }
+
+    private func row(_ title: String, _ count: Int, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(title).font(.system(size: 14, weight: .semibold, design: .rounded)).lineLimit(1)
+                Spacer()
+                Text(count == 1 ? "1 song" : "\(count) songs").font(.caption).foregroundStyle(Theme.soft)
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .background(.white.opacity(0.08), in: .rect(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -78,7 +209,7 @@ struct SongList: View {
             found.sort { $0.added > $1.added }
         }
         guard !query.isEmpty else { return found }
-        return found.filter { $0.title.localizedStandardContains(query) || $0.artist.localizedStandardContains(query) }
+        return found.filter { $0.matches(query) }
     }
 
     var body: some View {
@@ -98,6 +229,7 @@ struct SongList: View {
                     .foregroundStyle(.white)
                 }
                 .listRowBackground(Color.white.opacity(0.08))
+                .queueMenu(player, track.id)
                 .swipeActions {
                     Button("Delete", role: .destructive) {
                         Task {
@@ -110,7 +242,7 @@ struct SongList: View {
             .scrollContentBackground(.hidden)
             .background { MusicBoxBackground() }
             .navigationTitle(filter.rawValue)
-            .searchable(text: $query, prompt: "Search songs or artists")
+            .searchable(text: $query, prompt: "Search songs, artists or albums")
             .task { tracks = await player.tracks() }
         }
         .fontDesign(.rounded)

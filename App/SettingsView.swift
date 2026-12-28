@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("textSize") private var textSize = "medium"
     @State private var picking = false
     @AppStorage("mvLoop") private var showClip = true
+    @AppStorage("crossfade") private var crossfade = 0.0
     @State private var used = ""
 
     var body: some View {
@@ -70,6 +71,13 @@ struct SettingsView: View {
 
     private var playback: some View {
         card("Playback") {
+            link("Equalizer") { EqualizerView(player: player) }
+            VStack(alignment: .leading) {
+                Text(crossfade > 0 ? "Crossfade: \(Int(crossfade)) s" : "Crossfade: off")
+                Slider(value: $crossfade, in: 0...12, step: 1)
+                    .accessibilityLabel("Crossfade seconds")
+            }
+            .frame(minHeight: 44)
             choice("Sleep timer") {
                 Picker("Sleep timer", selection: Binding(get: { player.sleepMinutes }, set: { player.setSleep($0) })) {
                     ForEach([0, 15, 30, 45, 60], id: \.self) { minutes in
