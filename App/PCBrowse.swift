@@ -166,7 +166,7 @@ struct PCBrowse<Shelf: View>: View {
                         VStack(alignment: .leading, spacing: 4) {
                             cover(album, side: 104, corner: 20)
                             Text(album.title).font(.system(size: 13, weight: .semibold, design: .rounded))
-                            Text(album.artist).font(.caption).foregroundStyle(Theme.soft)
+                            Text(Credit.clean(album.artist)).font(.caption).foregroundStyle(Theme.soft)
                         }
                         .lineLimit(1)
                         .frame(width: 104, alignment: .leading)
@@ -272,7 +272,7 @@ struct PCBrowse<Shelf: View>: View {
                 cover(album)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(album.title).lineLimit(1)
-                    Text([album.artist, album.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                    Text([Credit.clean(album.artist), album.detail].filter { !$0.isEmpty }.joined(separator: " · "))
                         .font(.caption)
                         .foregroundStyle(Theme.soft)
                         .lineLimit(1)
@@ -335,7 +335,7 @@ struct PCBrowse<Shelf: View>: View {
             cover(result)
             VStack(alignment: .leading, spacing: 2) {
                 Text(result.title).lineLimit(1)
-                Text([result.artist, result.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text([Credit.clean(result.artist), result.detail].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(Theme.soft)
                     .lineLimit(1)

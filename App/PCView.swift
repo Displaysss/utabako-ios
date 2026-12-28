@@ -91,7 +91,7 @@ struct PCView: View {
         return HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(song.title).lineLimit(1)
-                Text(song.artist).font(.caption).foregroundStyle(Theme.soft).lineLimit(1)
+                Text(Credit.clean(song.artist)).font(.caption).foregroundStyle(Theme.soft).lineLimit(1)
             }
             Spacer()
             Button {

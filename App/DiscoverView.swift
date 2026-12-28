@@ -22,30 +22,24 @@ enum PlayHistory {
 }
 
 enum Taste {
-    static func mainArtist(_ name: String) -> String {
-        let plain = name.replacingOccurrences(of: "(?i)\\s*[\\(\\[（【]?\\s*\\b(feat\\.|ft\\.|featuring\\b).*$",
-                                              with: "", options: .regularExpression)
-        let first = plain.split(whereSeparator: { ",、".contains($0) }).first.map(String.init) ?? plain
-        return first.trimmingCharacters(in: .whitespaces)
-    }
-
     static func artists(tracks: [Track], plays: [Play], now: Date = Date(), limit: Int = 6) -> [String] {
         var names: [String: String] = [:]
-        var byFile: [String: String] = [:]
+        var byFile: [String: [String]] = [:]
         var owned: [String: Int] = [:]
         for track in tracks {
-            let name = mainArtist(track.artist)
-            guard !name.isEmpty else { continue }
-            let key = SongSearch.fold(name)
-            names[key] = name
-            byFile[track.id.lastPathComponent] = key
-            owned[key, default: 0] += 1
+            for name in Credit.names(track.artist) {
+                let key = SongSearch.fold(name)
+                names[key] = name
+                byFile[track.id.lastPathComponent, default: []].append(key)
+                owned[key, default: 0] += 1
+            }
         }
         var played: [String: Double] = [:]
         for play in plays {
-            guard let key = byFile[play.song] else { continue }
             let days = max(0, now.timeIntervalSince(play.at) / 86_400)
-            played[key, default: 0] += pow(0.5, days / 30)
+            for key in byFile[play.song] ?? [] {
+                played[key, default: 0] += pow(0.5, days / 30)
+            }
         }
         return names.keys.sorted {
             let first = (played[$0, default: 0], owned[$0, default: 0])

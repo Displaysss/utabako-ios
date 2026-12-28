@@ -41,6 +41,7 @@ struct SongInfo: Sendable {
            let edit = try? JSONDecoder().decode(TagEdit.self, from: data) {
             (info.title, info.artist, info.album) = (edit.title, edit.artist, edit.album)
         }
+        info.artist = Credit.clean(info.artist)
         if let picked = try? Data(contentsOf: coverFile(for: url.lastPathComponent)) {
             info.cover = picked
         }
@@ -83,5 +84,30 @@ struct SongInfo: Sendable {
             }
         }
         return found.values.sorted { $0.time < $1.time }
+    }
+}
+
+enum Credit {
+    private static let joins = "(?i)\\s*(?:[\\(\\[（【]\\s*)?(?:feat\\.|(?<![a-z])ft\\.|featuring\\b|\\bfeat(?=\\s)|,|、|;|×|\\sx\\s)\\s*"
+
+    static func clean(_ name: String) -> String {
+        name.replacingOccurrences(of: "\\s*[-–—]\\s*Topic(?=\\s*(?:$|[,、;]))", with: "",
+                                  options: [.regularExpression, .caseInsensitive])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static func names(_ credit: String) -> [String] {
+        var seen: Set<String> = []
+        return clean(credit)
+            .replacingOccurrences(of: joins, with: "\n", options: .regularExpression)
+            .components(separatedBy: "\n")
+            .compactMap { part in
+                var name = part.trimmingCharacters(in: .whitespaces)
+                for (open, close) in [("(", ")"), ("[", "]"), ("（", "）"), ("【", "】")]
+                where name.hasSuffix(close) && !name.contains(open) {
+                    name = String(name.dropLast()).trimmingCharacters(in: .whitespaces)
+                }
+                return !name.isEmpty && seen.insert(SongSearch.fold(name)).inserted ? name : nil
+            }
     }
 }

@@ -135,7 +135,7 @@ struct PlayArtistIntent: AudioPlaybackIntent {
 
     @MainActor func perform() async throws -> some IntentResult {
         let tracks = await SongPlayer.shared.tracks()
-        try await playSongs(tracks.filter { SongSearch.fold(Taste.mainArtist($0.artist)) == artist.id }.map(\.id))
+        try await playSongs(tracks.filter { Credit.names($0.artist).contains { SongSearch.fold($0) == artist.id } }.map(\.id))
         return .result()
     }
 }

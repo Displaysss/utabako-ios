@@ -54,8 +54,14 @@ struct LibraryView: View {
     }
 
     private var artists: [(name: String, songs: [Track])] {
-        Dictionary(grouping: found) { $0.artist.isEmpty ? "Unknown artist" : $0.artist }
-            .map { (name: $0.key, songs: $0.value) }
+        var groups: [String: (name: String, songs: [Track])] = [:]
+        for track in found {
+            let names = Credit.names(track.artist)
+            for name in names.isEmpty ? ["Unknown artist"] : names {
+                groups[SongSearch.fold(name), default: (name, [])].songs.append(track)
+            }
+        }
+        return groups.values
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 

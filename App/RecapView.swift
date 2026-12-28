@@ -207,9 +207,11 @@ struct RecapView: View {
                    note: known[name]?.artist ?? "", art: known[name]?.art, count: count)
         }
         var artists: [String: (count: Int, art: Data?)] = [:]
-        for song in songs where !song.note.isEmpty {
-            let before = artists[song.note]
-            artists[song.note] = ((before?.count ?? 0) + song.count, before?.art ?? song.art)
+        for song in songs {
+            for name in Credit.names(song.note) {
+                let before = artists[name]
+                artists[name] = ((before?.count ?? 0) + song.count, before?.art ?? song.art)
+            }
         }
         let hours = plays.map { play -> String in
             switch Calendar.current.component(.hour, from: play.at) {

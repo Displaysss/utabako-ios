@@ -5,8 +5,12 @@ struct ArtistPage: View {
     let name: String
 
     private var songs: [Track] {
-        player.library
-            .filter { ($0.artist.isEmpty ? "Unknown artist" : $0.artist) == name }
+        let wanted = SongSearch.fold(name)
+        return player.library
+            .filter { track in
+                let names = Credit.names(track.artist)
+                return (names.isEmpty ? ["Unknown artist"] : names).contains { SongSearch.fold($0) == wanted }
+            }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
