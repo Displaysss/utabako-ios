@@ -8,6 +8,8 @@ struct SettingsView: View {
     @AppStorage("lyrics") private var lyrics = "both"
     @AppStorage("offset") private var offset = 0.0
     @AppStorage("textSize") private var textSize = "medium"
+    @AppStorage("lyricsSize") private var lyricsSize = 1.0
+    @AppStorage("downloadQuality") private var quality = ""
     @State private var picking = false
     @AppStorage("mvLoop") private var showClip = true
     @AppStorage("crossfade") private var crossfade = 0.0
@@ -72,6 +74,7 @@ struct SettingsView: View {
     private var playback: some View {
         card("Playback") {
             link("Equalizer") { EqualizerView(player: player) }
+            link("Scrobbling") { ScrobbleView() }
             VStack(alignment: .leading) {
                 Text(crossfade > 0 ? "Crossfade: \(Int(crossfade)) s" : "Crossfade: off")
                 Slider(value: $crossfade, in: 0...12, step: 1)
@@ -102,6 +105,14 @@ struct SettingsView: View {
                     Text("Romaji").tag("romaji")
                 }
             }
+            choice("Lyrics size") {
+                Picker("Lyrics size", selection: $lyricsSize) {
+                    Text("Small").tag(0.85)
+                    Text("Medium").tag(1.0)
+                    Text("Large").tag(1.2)
+                    Text("Extra large").tag(1.4)
+                }
+            }
             Stepper(value: $offset, in: -3...3, step: 0.1) {
                 Text("Lyrics earlier by \(String(format: "%.1f s", offset))")
             }
@@ -115,6 +126,14 @@ struct SettingsView: View {
             info("Storage used", used)
             link("Get songs from my PC") { PCView(player: player) }
             link("Download songs") { PCDownloadView(player: player) }
+            choice("Download quality") {
+                Picker("Download quality", selection: $quality) {
+                    Text("PC setting").tag("")
+                    Text("MP3 320 kbps").tag("320")
+                    Text("MP3 192 kbps").tag("192")
+                    Text("MP3 128 kbps").tag("128")
+                }
+            }
         }
     }
 

@@ -10,6 +10,7 @@ struct MusicBoxView: View {
     @AppStorage("mvLoop") private var showClip = true
     @Environment(\.scenePhase) private var scene
     @AppStorage("lyrics") private var shown = "both"
+    @AppStorage("lyricsSize") private var lyricsSize = 1.0
 
     @State private var scrub: Double?
     @GestureState private var dragging = false
@@ -137,15 +138,16 @@ struct MusicBoxView: View {
     }
 
     private func row(_ lyric: LyricLine?, active: Bool) -> some View {
-        VStack(spacing: 0) {
+        let scale = min(lyricsSize, 1.2)
+        return VStack(spacing: 0) {
             if shown != "romaji" {
                 Text(lyric?.line ?? " ")
-                    .font(.system(size: active ? 19 : 15, weight: active ? .bold : .regular, design: .rounded))
+                    .font(.system(size: (active ? 19 : 15) * scale, weight: active ? .bold : .regular, design: .rounded))
                     .foregroundStyle(active ? Theme.accent : Theme.dim)
             }
             if shown != "jp" {
                 Text(lyric?.romaji ?? " ")
-                    .font(.system(size: shown == "romaji" && active ? 19 : 12, weight: active ? .bold : .regular))
+                    .font(.system(size: (shown == "romaji" && active ? 19 : 12) * scale, weight: active ? .bold : .regular))
                     .foregroundStyle(active ? (shown == "romaji" ? Theme.accent : .white) : Theme.dim)
             }
         }

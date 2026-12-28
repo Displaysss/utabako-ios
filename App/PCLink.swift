@@ -331,7 +331,11 @@ final class PCLink {
     private func queue(_ result: PCResult) async throws {
         var ask = try request("jobs")
         ask.httpMethod = "POST"
-        ask.httpBody = try JSONEncoder().encode(["id": result.id])
+        var wanted = ["id": result.id]
+        if let quality = UserDefaults.standard.string(forKey: "downloadQuality"), !quality.isEmpty {
+            wanted["quality"] = quality
+        }
+        ask.httpBody = try JSONEncoder().encode(wanted)
         let job = try JSONDecoder().decode(PCQueued.self, from: try await data(ask))
         downloads.removeAll { $0.id == job.id }
         downloads.insert(PCDownload(id: job.id, title: result.title, artist: result.artist), at: 0)

@@ -4,6 +4,7 @@ struct LyricsView: View {
     let player: SongPlayer
     @Environment(\.dismiss) private var dismiss
     @AppStorage("lyrics") private var shown = "both"
+    @AppStorage("lyricsSize") private var scale = 1.0
 
     private var active: Int? {
         player.song.lines.lastIndex { $0.time == player.current.time }
@@ -76,12 +77,12 @@ struct LyricsView: View {
         VStack(spacing: 4) {
             if shown != "romaji" {
                 Text(lyric.line)
-                    .font(.system(size: on ? 28 : 22, weight: on ? .bold : .medium, design: .rounded))
+                    .font(.system(size: (on ? 28 : 22) * scale, weight: on ? .bold : .medium, design: .rounded))
                     .foregroundStyle(on ? Theme.accent : Theme.dim)
             }
             if shown != "jp" {
                 Text(lyric.romaji)
-                    .font(.system(size: shown == "romaji" ? (on ? 26 : 20) : 15, weight: on ? .semibold : .regular))
+                    .font(.system(size: (shown == "romaji" ? (on ? 26 : 20) : 15) * scale, weight: on ? .semibold : .regular))
                     .foregroundStyle(on ? .white : Theme.dim)
             }
         }

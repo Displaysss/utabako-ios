@@ -41,6 +41,9 @@ final class SongPlayer {
         didSet { UserDefaults.standard.set(queue, forKey: "queue") }
     }
     @ObservationIgnored private var counted = false
+    @ObservationIgnored private var heard = 0.0
+    @ObservationIgnored private var startedAt: Date?
+    @ObservationIgnored private var scrobbled = false
     @ObservationIgnored private var heardFrom: (song: String, time: Double)?
     @ObservationIgnored private var unsaved = 0.0
     @ObservationIgnored private var wantsPlay = false
@@ -367,12 +370,35 @@ final class SongPlayer {
         let time = audio.currentTime
         if audio.isPlaying, let from = heardFrom, from.song == fileName, time > from.time, time - from.time < 5 {
             unsaved += time - from.time
+            heard += time - from.time
+            if startedAt == nil {
+                startedAt = Date().addingTimeInterval(-time)
+            }
+            scrobbleIfHeard(audio)
+        }
+        if let from = heardFrom, from.song == fileName, from.time > audio.duration - 2, time < 2 {
+            resetScrobble()
         }
         heardFrom = (fileName, time)
         if unsaved >= 10 || (!audio.isPlaying && unsaved > 0) {
             ListenTime.add(unsaved)
             unsaved = 0
         }
+    }
+
+    private func scrobbleIfHeard(_ audio: EQPlayer) {
+        guard !scrobbled, let startedAt, audio.duration > 30, heard >= min(audio.duration / 2, 240) else { return }
+        scrobbled = true
+        let artist = song.artist.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !artist.isEmpty else { return }
+        Scrobbler.shared.add(Listen(artist: artist, track: song.title, album: song.album,
+                                    started: Int(startedAt.timeIntervalSince1970), duration: Int(audio.duration)))
+    }
+
+    private func resetScrobble() {
+        heard = 0
+        startedAt = nil
+        scrobbled = false
     }
 
     @discardableResult
@@ -601,6 +627,7 @@ final class SongPlayer {
             fileName = url.lastPathComponent
             songOffset = songOffsets[fileName] ?? 0
             counted = false
+            resetScrobble()
             UserDefaults.standard.set(fileName, forKey: "lastSong")
             video = clip(for: fileName)
             position = 0
