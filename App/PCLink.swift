@@ -23,7 +23,7 @@ struct PCSong: Decodable, Identifiable, Sendable {
     }
 }
 
-struct PCResult: Decodable, Identifiable, Sendable {
+struct PCResult: Codable, Identifiable, Sendable {
     let id: String
     let title: String
     let artist: String
@@ -44,6 +44,21 @@ struct PCDownload: Codable, Identifiable, Sendable {
     }
 }
 
+struct PCWaiting: Codable, Identifiable, Sendable {
+    var song: PCResult
+    var note = ""
+
+    var id: String { song.id }
+}
+
+private func stored<T: Decodable>(_ key: String) -> [T] {
+    UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? []
+}
+
+private func keep<T: Encodable>(_ list: [T], _ key: String) {
+    UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: key)
+}
+
 private struct PCResults: Decodable {
     let songs: [PCResult]
 }
@@ -56,7 +71,7 @@ extension PCResult {
             .filter { $0.isLetter || $0.isNumber }
     }
 
-    private var seconds: Int? {
+    var seconds: Int? {
         let parts = (detail.components(separatedBy: " · ").last ?? "").split(separator: ":").compactMap { Int($0) }
         return parts.count == 2 ? parts[0] * 60 + parts[1] : nil
     }
@@ -73,6 +88,55 @@ extension PCResult {
                 kept.append(result)
             }
         }
+    }
+}
+
+extension PCResult {
+    private static let versions = ["karaoke", "カラオケ", "instrumental", "インスト", "off vocal", "offvocal", "cover",
+                                   "カバー", "歌ってみた", "叩いてみた", "弾いてみた", "remix", "nightcore", "sped up",
+                                   "slowed", "live", "acoustic", "piano", "drum", "russian"]
+
+    private var versionWords: Set<String> {
+        let text = SongSearch.fold("\(title) \(artist)")
+        return Set(Self.versions.filter { word in
+            let folded = SongSearch.fold(word)
+            guard folded.allSatisfy(\.isASCII) else { return text.contains(folded) }
+            return text.range(of: "\\b\(folded)\\b", options: .regularExpression) != nil
+        })
+    }
+
+    private var plainTitle: String {
+        let bare = title.replacingOccurrences(of: "[\\(\\[（【][^\\)\\]）】]*[\\)\\]）】]", with: "", options: .regularExpression)
+        let key = Self.key(bare)
+        return key.isEmpty ? Self.key(title) : key
+    }
+
+    private static func otherScript(_ first: String, _ second: String) -> Bool {
+        first.allSatisfy(\.isASCII) != second.allSatisfy(\.isASCII)
+    }
+
+    static func match(_ wanted: PCResult, in found: [PCResult]) -> PCResult? {
+        let artist = key(wanted.artist)
+        let allowed = wanted.versionWords
+        var fallback: PCResult?
+        for result in found where result.versionWords.isSubset(of: allowed) {
+            let other = key(result.artist)
+            let sameArtist = !artist.isEmpty && !other.isEmpty && (artist.contains(other) || other.contains(artist))
+            let sameTitle = wanted.plainTitle == result.plainTitle
+            var gap: Int?
+            if let mine = wanted.seconds, let theirs = result.seconds {
+                gap = abs(mine - theirs)
+            }
+            if sameTitle && sameArtist && (gap ?? 0) <= 15 {
+                return result
+            }
+            guard fallback == nil, let gap, gap <= 1 else { continue }
+            if (sameArtist && otherScript(wanted.title, result.title))
+                || (sameTitle && otherScript(wanted.artist, result.artist)) {
+                fallback = result
+            }
+        }
+        return fallback
     }
 }
 
@@ -167,10 +231,22 @@ final class PCLink {
     private(set) var status = ""
     private(set) var saved = 0
     private(set) var results: [PCResult] = []
-    private(set) var suggestions: [PCResult] = []
-    private(set) var suggestedFrom: [String] = []
+    private(set) var suggestions: [PCResult] = stored("pcSuggestions") {
+        didSet { keep(suggestions, "pcSuggestions") }
+    }
+    private(set) var suggestedFrom: [String] = stored("pcSuggestedFrom") {
+        didSet { keep(suggestedFrom, "pcSuggestedFrom") }
+    }
+    private(set) var waiting: [PCWaiting] = stored("pcWaiting") {
+        didSet { keep(waiting, "pcWaiting") }
+    }
+    private(set) var online = false
+    @ObservationIgnored private var sending = false
+    @ObservationIgnored private var polling = false
     private(set) var albums: [PCResult] = []
-    private(set) var top: [PCResult] = []
+    private(set) var top: [PCResult] = stored("pcTop") {
+        didSet { keep(top, "pcTop") }
+    }
     private(set) var releases: [PCResult] = []
     private(set) var looking = false
     private(set) var downloads: [PCDownload] = (UserDefaults.standard.data(forKey: "pcDownloads")
@@ -242,13 +318,29 @@ final class PCLink {
         looking = true
         status = ""
         do {
-            let path = albumsOnly ? "albums" : "search"
-            var found = try await matches(for: text, path: path)
-            if found.isEmpty, let kana = SongSearch.kana(text) {
-                found = try await matches(for: kana, path: path)
+            var found: [PCResult] = []
+            var fromPC = paired && online
+            if fromPC {
+                do {
+                    let path = albumsOnly ? "albums" : "search"
+                    found = try await matches(for: text, path: path)
+                    if found.isEmpty, let kana = SongSearch.kana(text) {
+                        found = try await matches(for: kana, path: path)
+                    }
+                } catch is URLError where !Task.isCancelled {
+                    online = false
+                    fromPC = false
+                }
+            }
+            if !fromPC {
+                try await Task.sleep(for: .milliseconds(500))
+                found = try await AppleSongs.search(text)
+                if found.isEmpty, let kana = SongSearch.kana(text) {
+                    found = try await AppleSongs.search(kana)
+                }
             }
             try Task.checkCancellation()
-            if albumsOnly {
+            if albumsOnly && fromPC {
                 albums = found
             } else {
                 results = PCResult.unique(found)
@@ -276,34 +368,49 @@ final class PCLink {
     }
 
     func loadHome() async {
-        guard paired else { return }
-        do {
-            let (body, response) = try await URLSession.shared.data(for: request("home"))
-            if (response as? HTTPURLResponse)?.statusCode == 404 {
-                throw PCError(errorDescription: "Update Utabako on your PC to see top songs and new releases.")
+        if paired && online {
+            do {
+                let (body, response) = try await URLSession.shared.data(for: request("home"))
+                if (response as? HTTPURLResponse)?.statusCode == 404 {
+                    throw PCError(errorDescription: "Update Utabako on your PC to see top songs and new releases.")
+                }
+                try check(response)
+                let found = try JSONDecoder().decode(PCHome.self, from: body)
+                top = PCResult.unique(found.top)
+                releases = found.releases
+            } catch is URLError {
+                if !Task.isCancelled {
+                    online = false
+                }
+            } catch {
+                if !Task.isCancelled {
+                    status = error.localizedDescription
+                }
             }
-            try check(response)
-            let found = try JSONDecoder().decode(PCHome.self, from: body)
-            top = PCResult.unique(found.top)
-            releases = found.releases
-        } catch {
-            if !Task.isCancelled {
-                status = error.localizedDescription
-            }
+        } else if top.isEmpty, let found = try? await AppleSongs.top() {
+            top = found
         }
     }
 
     func suggest(artists: [String], have: [String]) async {
-        guard paired, !artists.isEmpty else { return }
-        do {
-            var ask = try request("discover")
-            ask.httpMethod = "POST"
-            ask.httpBody = try JSONEncoder().encode(PCTaste(artists: artists, have: Array(have.prefix(1000))))
-            suggestions = PCResult.unique(try JSONDecoder().decode(PCResults.self, from: try await data(ask)).songs)
-            suggestedFrom = artists
-        } catch {
-            if !Task.isCancelled {
-                status = error.localizedDescription
+        guard !artists.isEmpty else { return }
+        if paired && online {
+            do {
+                var ask = try request("discover")
+                ask.httpMethod = "POST"
+                ask.httpBody = try JSONEncoder().encode(PCTaste(artists: artists, have: Array(have.prefix(1000))))
+                suggestions = PCResult.unique(try JSONDecoder().decode(PCResults.self, from: try await data(ask)).songs)
+                suggestedFrom = artists
+            } catch {
+                if !Task.isCancelled {
+                    status = error.localizedDescription
+                }
+            }
+        } else {
+            let found = await AppleSongs.suggestions(for: artists)
+            if !found.isEmpty && !Task.isCancelled {
+                suggestions = found
+                suggestedFrom = artists
             }
         }
     }
@@ -314,17 +421,96 @@ final class PCLink {
     }
 
     func download(_ result: PCResult) async {
-        await work {
-            try await self.queue(result)
-        }
+        add(result)
+        await send()
     }
 
     func download(all wanted: [PCResult]) async {
-        await work {
-            for result in wanted {
-                try await self.queue(result)
+        wanted.forEach(add)
+        status = wanted.count == 1 ? "Added 1 song to Downloads." : "Added \(wanted.count) songs to Downloads."
+        await send()
+    }
+
+    func drop(_ item: PCWaiting) {
+        waiting.removeAll { $0.id == item.id }
+    }
+
+    func connect() async -> Bool {
+        guard paired else { return false }
+        do {
+            var ping = try request("jobs/0")
+            ping.timeoutInterval = 4
+            let (_, response) = try await URLSession.shared.data(for: ping)
+            let code = (response as? HTTPURLResponse)?.statusCode
+            online = code == 200 || code == 404
+            if code == 401 {
+                status = "Your PC no longer knows this iPhone. Tap Forget and pair again."
             }
-            self.status = wanted.count == 1 ? "Added 1 song to Downloads." : "Added \(wanted.count) songs to Downloads."
+        } catch {
+            if !Task.isCancelled {
+                online = false
+            }
+        }
+        return online
+    }
+
+    func sync(player: SongPlayer, always: Bool = false) async {
+        guard always || !waiting.isEmpty || downloads.contains(where: { !$0.finished }) else { return }
+        guard await connect() else { return }
+        await sendWaiting()
+        await poll(player: player)
+    }
+
+    private func add(_ result: PCResult) {
+        if let place = waiting.firstIndex(where: { $0.id == result.id }) {
+            waiting[place].note = ""
+        } else {
+            waiting.append(PCWaiting(song: result))
+        }
+    }
+
+    private func send() async {
+        if await connect() {
+            await sendWaiting()
+        }
+    }
+
+    private func sendWaiting() async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        while let item = waiting.first(where: { $0.note.isEmpty }) {
+            do {
+                var wanted = item.song
+                if wanted.id.hasPrefix("itunes-") {
+                    var found = try await matches(for: "\(wanted.title) \(wanted.artist)", path: "search")
+                    var picked = PCResult.match(wanted, in: found)
+                    if picked == nil {
+                        found = try await matches(for: wanted.title, path: "search")
+                        picked = PCResult.match(wanted, in: found)
+                    }
+                    guard let picked else {
+                        if let place = waiting.firstIndex(where: { $0.id == item.id }) {
+                            waiting[place].note = "No sure match. Tap to choose."
+                        }
+                        continue
+                    }
+                    wanted = picked
+                }
+                guard waiting.contains(where: { $0.id == item.id }) else { continue }
+                try await queue(wanted)
+                drop(item)
+            } catch is URLError {
+                if !Task.isCancelled {
+                    online = false
+                }
+                return
+            } catch {
+                status = error.localizedDescription
+                if let place = waiting.firstIndex(where: { $0.id == item.id }) {
+                    waiting[place].note = "Your PC couldn't add it. Tap to choose."
+                }
+            }
         }
     }
 
@@ -346,7 +532,9 @@ final class PCLink {
     }
 
     func poll(player: SongPlayer) async {
-        guard paired, !busy else { return }
+        guard paired, !busy, !polling else { return }
+        polling = true
+        defer { polling = false }
         var problem = ""
         for item in downloads where !item.finished {
             do {
@@ -357,7 +545,7 @@ final class PCLink {
                 if error.code == .cancelled {
                     return
                 }
-                problem = error.localizedDescription
+                online = false
                 break
             } catch {
                 problem = "\(item.title): \(error.localizedDescription)"
@@ -416,6 +604,7 @@ final class PCLink {
             }
             self.token = found.token
             self.paired = true
+            self.online = true
             self.status = "Paired with \(found.name)"
             try await self.loadList()
         }
@@ -431,6 +620,7 @@ final class PCLink {
         _ = PCToken.write(nil)
         token = nil
         paired = false
+        online = false
         songs = []
         results = []
         albums = []

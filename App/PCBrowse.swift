@@ -26,19 +26,15 @@ struct PCBrowse<Shelf: View>: View {
 
     var body: some View {
         LazyVStack(spacing: 12) {
-            if link.paired {
-                content
-            } else {
-                shelf()
-                Text("Pair with your PC in Settings, under Get songs from my PC.")
-                    .foregroundStyle(Theme.soft)
-                    .multilineTextAlignment(.center)
-            }
+            content
         }
         .sheet(item: $opened) { albumSheet($0) }
-        .task(id: link.paired) {
-            if link.top.isEmpty && link.releases.isEmpty {
+        .task(id: link.online) {
+            if link.top.isEmpty || (link.online && link.releases.isEmpty) {
                 await link.loadHome()
+            }
+            if link.suggestions.isEmpty || (link.online && link.suggestions.first?.id.hasPrefix("itunes-") == true) {
+                await suggest()
             }
         }
         .task(id: "\(albumsOnly) \(wanted)") {
@@ -55,8 +51,8 @@ struct PCBrowse<Shelf: View>: View {
         }
         .task {
             while !Task.isCancelled {
-                await link.poll(player: player)
-                try? await Task.sleep(for: .seconds(2))
+                await link.sync(player: player, always: true)
+                try? await Task.sleep(for: .seconds(3))
             }
         }
         .task(id: tracks.count) {
@@ -83,7 +79,14 @@ struct PCBrowse<Shelf: View>: View {
         }
         .padding(14)
         .glassEffect(in: .rect(cornerRadius: 18))
-        if !wanted.isEmpty {
+        if !link.online {
+            Text(link.paired ? "Your PC isn't connected. Songs you pick will download when it is."
+                             : "Pair with your PC in Settings. Songs you pick will wait until then.")
+                .font(.footnote)
+                .foregroundStyle(Theme.soft)
+                .multilineTextAlignment(.center)
+        }
+        if !wanted.isEmpty && link.online {
             Picker("Search for", selection: $albumsOnly) {
                 Text("Songs").tag(false)
                 Text("Albums").tag(true)
@@ -96,7 +99,7 @@ struct PCBrowse<Shelf: View>: View {
                 .foregroundStyle(Theme.soft)
                 .multilineTextAlignment(.center)
         }
-        if !link.downloads.isEmpty {
+        if !link.downloads.isEmpty || !link.waiting.isEmpty {
             downloads
         }
         if wanted.isEmpty {
@@ -104,7 +107,7 @@ struct PCBrowse<Shelf: View>: View {
             if !link.top.isEmpty {
                 topSongs
             }
-            if !link.releases.isEmpty {
+            if link.online && !link.releases.isEmpty {
                 newReleases
             }
             let fresh = link.suggestions.filter { !owned($0) }
@@ -123,7 +126,7 @@ struct PCBrowse<Shelf: View>: View {
                 }
                 ForEach(fresh) { row($0) }
             }
-        } else if albumsOnly {
+        } else if albumsOnly && link.online {
             ForEach(link.albums) { albumRow($0) }
         } else {
             ForEach(link.results) { row($0) }
@@ -191,6 +194,9 @@ struct PCBrowse<Shelf: View>: View {
                     .font(.footnote)
                     .disabled(!link.downloads.contains(where: \.finished))
             }
+            ForEach(link.waiting) { item in
+                waitingRow(item)
+            }
             ForEach(link.downloads) { item in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title).lineLimit(1)
@@ -203,6 +209,31 @@ struct PCBrowse<Shelf: View>: View {
         }
         .padding(16)
         .glassEffect(in: .rect(cornerRadius: 22))
+    }
+
+    private func waitingRow(_ item: PCWaiting) -> some View {
+        HStack {
+            Button {
+                guard !item.note.isEmpty else { return }
+                albumsOnly = false
+                text = "\(item.song.title) \(item.song.artist)"
+                link.drop(item)
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.song.title).lineLimit(1)
+                    Text(item.note.isEmpty ? "Waiting for your PC" : item.note)
+                        .font(.caption)
+                        .foregroundStyle(item.note.isEmpty ? Theme.soft : .orange)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            Button("Remove \(item.song.title)", systemImage: "xmark") { link.drop(item) }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(Theme.soft)
+                .frame(width: 44, height: 44)
+        }
     }
 
     private func note(_ item: PCDownload) -> String {
@@ -318,11 +349,10 @@ struct PCBrowse<Shelf: View>: View {
             Button {
                 Task { await link.download(result) }
             } label: {
-                Image(systemName: "arrow.down.circle")
+                Image(systemName: link.waiting.contains { $0.id == result.id } ? "clock" : "arrow.down.circle")
                     .font(.title2)
                     .frame(width: 44, height: 44)
             }
-            .disabled(link.busy)
             .accessibilityLabel("Download \(result.title)")
         }
     }

@@ -31,6 +31,7 @@ struct HomeView: View {
     @State private var picking = false
     @State private var list: SongFilter?
     @AppStorage("textSize") private var textSize = "medium"
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 14) {
@@ -68,6 +69,12 @@ struct HomeView: View {
         .task {
             await player.restore()
             await player.follow()
+        }
+        .task(id: scenePhase) {
+            while scenePhase == .active && !Task.isCancelled {
+                await PCLink.shared.sync(player: player)
+                try? await Task.sleep(for: .seconds(10))
+            }
         }
     }
 
