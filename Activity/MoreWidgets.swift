@@ -44,39 +44,18 @@ private struct LyricsWidgetView: View {
     }
 
     private func medium(_ now: NowSnapshot) -> some View {
-        HStack(spacing: 12) {
-            VStack(spacing: 8) {
-                Cover(data: now.cover, size: 78)
-                PlayButton(entry: entry, width: 78)
-            }
-            VStack(alignment: .leading, spacing: 7) {
-                Text("\(Text(now.title).bold()) \(Text("· " + now.artist).foregroundStyle(widgetSoft))")
-                    .font(.system(size: 13, design: .rounded))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                SungLine(entry: entry, size: 17)
-                    .padding(.horizontal, 8)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .modifier(GlassPanel())
-                if let next = now.upNext.first {
-                    Button(intent: PlaybackIntent("jump:1")) {
-                        HStack(spacing: 8) {
-                            Cover(data: next.cover, size: 24)
-                            Text(next.title).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Text("Next").foregroundStyle(widgetSoft)
-                        }
-                        .font(.system(size: 12, design: .rounded))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .frame(height: 36)
-                        .background(.white.opacity(0.07), in: .rect(cornerRadius: 12))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("\(Text(now.title).bold()) \(Text("· " + now.artist).foregroundStyle(widgetSoft))")
+                .font(.system(size: 13, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            SungLine(entry: entry, size: 18)
+                .padding(.horizontal, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .modifier(GlassPanel())
+            Transport(entry: entry, side: 34, spacing: 8, wide: true)
         }
-        .padding(13)
+        .padding(12)
     }
 
     private func large(_ now: NowSnapshot) -> some View {
@@ -92,10 +71,7 @@ private struct LyricsWidgetView: View {
             Spacer(minLength: 8)
             around(1)
             Spacer(minLength: 8)
-            HStack {
-                Spacer()
-                PlayButton(entry: entry, width: 56, height: 52)
-            }
+            Transport(entry: entry, side: 48, spacing: 10, wide: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(20)
@@ -122,8 +98,7 @@ struct BigCoverWidget: Widget {
                     VStack(alignment: .leading, spacing: 9) {
                         Names(now: now, size: 19)
                         SongBar(entry: entry).tint(entry.accent)
-                        Transport(entry: entry, side: 46, spacing: 16)
-                            .frame(maxWidth: .infinity)
+                        Transport(entry: entry, side: 46, spacing: 10, wide: true)
                     }
                     .padding(14)
                     .modifier(CoverPanel(radius: 20))
@@ -143,30 +118,30 @@ struct BigCoverWidget: Widget {
 struct QueueWidget: Widget {
     var body: some WidgetConfiguration {
         homeWidget("Queue", "Up next", "This song and the next three.", .systemLarge) { entry, now in
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 14) {
-                    Cover(data: now.cover, size: 72)
+                    Cover(data: now.cover, size: 60)
                     Names(now: now, size: 18)
                     Spacer(minLength: 0)
-                    PlayButton(entry: entry, width: 52, height: 52)
                 }
+                Transport(entry: entry, side: 40, spacing: 10, wide: true)
                 Spacer(minLength: 0)
                 Text("Up next").font(.system(size: 13, design: .rounded)).foregroundStyle(widgetSoft)
                 ForEach(Array(now.upNext.enumerated()), id: \.offset) { place, song in
                     Button(intent: PlaybackIntent("jump:\(place + 1)")) {
                         HStack(spacing: 12) {
-                            Cover(data: song.cover, size: 38)
+                            Cover(data: song.cover, size: 30)
                             Text(song.title).font(.system(size: 14, design: .rounded)).foregroundStyle(.white).lineLimit(1)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 8)
-                        .frame(height: 52)
+                        .frame(height: 42)
                         .background(.white.opacity(0.07), in: .rect(cornerRadius: 16))
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .padding(18)
+            .padding(14)
         }
     }
 }
@@ -174,13 +149,13 @@ struct QueueWidget: Widget {
 struct MixesWidget: Widget {
     var body: some WidgetConfiguration {
         homeWidget("Mixes", "Mixes", "Start a Discover mix.", .systemLarge) { entry, now in
-            VStack(spacing: 14) {
+            VStack(spacing: 10) {
                 HStack(spacing: 12) {
-                    Cover(data: now.cover, size: 60)
+                    Cover(data: now.cover, size: 52)
                     Names(now: now)
                     Spacer(minLength: 0)
-                    PlayButton(entry: entry, width: 52, height: 52)
                 }
+                Transport(entry: entry, side: 40, spacing: 10, wide: true)
                 VStack(spacing: 10) {
                     ForEach([0, 2], id: \.self) { start in
                         HStack(spacing: 10) {

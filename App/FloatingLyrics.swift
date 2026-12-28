@@ -37,7 +37,7 @@ final class FloatingLyrics {
             return
         }
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback)
+            try SongPlayer.prepareAudio()
             try AVAudioSession.sharedInstance().setActive(true)
         } catch {
             problem = "Could not start: \(error.localizedDescription)"

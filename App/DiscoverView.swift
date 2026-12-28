@@ -14,10 +14,46 @@ enum PlayHistory {
     }
 
     static func add(_ song: String) {
-        let plays = Array((all + [Play(song: song, at: Date())]).suffix(10000))
+        let plays = Array((all + [Play(song: song, at: Date())]).suffix(30000))
         if let data = try? JSONEncoder().encode(plays) {
             UserDefaults.standard.set(data, forKey: key)
         }
+    }
+}
+
+enum Taste {
+    static func mainArtist(_ name: String) -> String {
+        let plain = name.replacingOccurrences(of: "(?i)\\s*[\\(\\[（【]?\\s*\\b(feat\\.|ft\\.|featuring\\b).*$",
+                                              with: "", options: .regularExpression)
+        let first = plain.split(whereSeparator: { ",、".contains($0) }).first.map(String.init) ?? plain
+        return first.trimmingCharacters(in: .whitespaces)
+    }
+
+    static func artists(tracks: [Track], plays: [Play], now: Date = Date(), limit: Int = 6) -> [String] {
+        var names: [String: String] = [:]
+        var byFile: [String: String] = [:]
+        var owned: [String: Int] = [:]
+        for track in tracks {
+            let name = mainArtist(track.artist)
+            guard !name.isEmpty else { continue }
+            let key = SongSearch.fold(name)
+            names[key] = name
+            byFile[track.id.lastPathComponent] = key
+            owned[key, default: 0] += 1
+        }
+        var played: [String: Double] = [:]
+        for play in plays {
+            guard let key = byFile[play.song] else { continue }
+            let days = max(0, now.timeIntervalSince(play.at) / 86_400)
+            played[key, default: 0] += pow(0.5, days / 30)
+        }
+        return names.keys.sorted {
+            let first = (played[$0, default: 0], owned[$0, default: 0])
+            let second = (played[$1, default: 0], owned[$1, default: 0])
+            return first == second ? $0 < $1 : first > second
+        }
+        .prefix(limit)
+        .compactMap { names[$0] }
     }
 }
 
@@ -74,12 +110,16 @@ struct DiscoverView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             ScrollView {
                 VStack(spacing: 22) {
-                    LazyVGrid(columns: [GridItem(spacing: 14), GridItem()], spacing: 14) {
-                        ForEach(mixes) { mix in
-                            tile(mix)
+                    PCBrowse(player: player, tracks: tracks) {
+                        ScrollView(.horizontal) {
+                            HStack(alignment: .top, spacing: 12) {
+                                ForEach(mixes) { mix in
+                                    tile(mix)
+                                }
+                            }
                         }
+                        .scrollIndicators(.hidden)
                     }
-                    PCBrowse(player: player, tracks: tracks)
                 }
             }
             .scrollIndicators(.hidden)
@@ -107,22 +147,17 @@ struct DiscoverView: View {
         Button {
             opened = mix
         } label: {
-            VStack(alignment: .leading) {
-                Spacer()
-                Text(mix.name).font(.system(size: 17, weight: .bold, design: .rounded))
-                Text("\(mix.songs.count) songs").font(.footnote).opacity(0.8)
+            VStack(alignment: .leading, spacing: 4) {
+                CoverArt(key: "mix-" + mix.name, tracks: top(mix), colors: mix.colors.map { Theme.hex($0) })
+                    .frame(width: 104, height: 104)
+                    .clipShape(.rect(cornerRadius: 20))
+                Text(mix.name).font(.system(size: 13, weight: .semibold, design: .rounded))
+                Text("\(mix.songs.count) songs").font(.caption).foregroundStyle(Theme.soft)
             }
+            .lineLimit(1)
             .foregroundStyle(.white)
-            .padding(14)
-            .frame(maxWidth: .infinity, minHeight: 136, alignment: .leading)
-            .background {
-                ZStack {
-                    CoverArt(key: "mix-" + mix.name, tracks: top(mix), colors: mix.colors.map { Theme.hex($0) })
-                    LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
-                }
-                .clipShape(.rect(cornerRadius: 24))
-            }
-            .contentShape(.rect(cornerRadius: 24))
+            .frame(width: 104, alignment: .leading)
+            .contentShape(.rect)
         }
         .disabled(mix.songs.isEmpty)
         .opacity(mix.songs.isEmpty ? 0.5 : 1)

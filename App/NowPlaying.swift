@@ -19,6 +19,12 @@ enum NowPlaying {
                 return .success
             }
         }
+        center.changePlaybackPositionCommand.addTarget { @Sendable event in
+            guard let event = event as? MPChangePlaybackPositionCommandEvent else { return .commandFailed }
+            let time = event.positionTime
+            Task { @MainActor in await perform("seek:\(time)") }
+            return .success
+        }
     }
 
     static func show(_ song: SongInfo, _ lyric: LyricLine, elapsed: Double, duration: Double, playing: Bool) {

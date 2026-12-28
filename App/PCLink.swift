@@ -48,6 +48,39 @@ private struct PCResults: Decodable {
     let songs: [PCResult]
 }
 
+extension PCResult {
+    static func key(_ title: String) -> String {
+        SongSearch.fold(title)
+            .replacingOccurrences(of: "[\\(\\[【][^\\)\\]】]*(official|music video|\\bmv\\b|audio|lyric video)[^\\)\\]】]*[\\)\\]】]",
+                                  with: "", options: .regularExpression)
+            .filter { $0.isLetter || $0.isNumber }
+    }
+
+    private var seconds: Int? {
+        let parts = (detail.components(separatedBy: " · ").last ?? "").split(separator: ":").compactMap { Int($0) }
+        return parts.count == 2 ? parts[0] * 60 + parts[1] : nil
+    }
+
+    private func repeats(_ other: PCResult) -> Bool {
+        guard Self.key(title) == Self.key(other.title), Self.key(artist) == Self.key(other.artist) else { return false }
+        guard let mine = seconds, let theirs = other.seconds else { return true }
+        return abs(mine - theirs) <= 3
+    }
+
+    static func unique(_ list: [PCResult]) -> [PCResult] {
+        list.reduce(into: []) { kept, result in
+            if !kept.contains(where: { result.repeats($0) }) {
+                kept.append(result)
+            }
+        }
+    }
+}
+
+private struct PCHome: Decodable {
+    let top: [PCResult]
+    let releases: [PCResult]
+}
+
 private struct PCTaste: Encodable {
     let artists: [String]
     let have: [String]
@@ -135,6 +168,10 @@ final class PCLink {
     private(set) var saved = 0
     private(set) var results: [PCResult] = []
     private(set) var suggestions: [PCResult] = []
+    private(set) var suggestedFrom: [String] = []
+    private(set) var albums: [PCResult] = []
+    private(set) var top: [PCResult] = []
+    private(set) var releases: [PCResult] = []
     private(set) var looking = false
     private(set) var downloads: [PCDownload] = (UserDefaults.standard.data(forKey: "pcDownloads")
         .flatMap { try? JSONDecoder().decode([PCDownload].self, from: $0) }) ?? [] {
@@ -196,20 +233,27 @@ final class PCLink {
 
     func clearResults() {
         results = []
+        albums = []
         looking = false
         status = ""
     }
 
-    func find(_ text: String) async {
+    func find(_ text: String, albumsOnly: Bool = false) async {
         looking = true
+        status = ""
         do {
-            var parts = URLComponents()
-            parts.queryItems = [URLQueryItem(name: "q", value: text)]
-            let query = (parts.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
-            let body = try await data(request("search?\(query)"))
+            let path = albumsOnly ? "albums" : "search"
+            var found = try await matches(for: text, path: path)
+            if found.isEmpty, let kana = SongSearch.kana(text) {
+                found = try await matches(for: kana, path: path)
+            }
             try Task.checkCancellation()
-            results = try JSONDecoder().decode(PCResults.self, from: body).songs
-            status = results.isEmpty ? "Nothing found." : ""
+            if albumsOnly {
+                albums = found
+            } else {
+                results = PCResult.unique(found)
+            }
+            status = found.isEmpty ? "Nothing found." : ""
         } catch {
             if Task.isCancelled {
                 return
@@ -219,13 +263,29 @@ final class PCLink {
         looking = false
     }
 
-    func suggest(artists: [String], have: [String]) async {
-        guard paired, !artists.isEmpty else { return }
+    private func matches(for text: String, path: String) async throws -> [PCResult] {
+        var parts = URLComponents()
+        parts.queryItems = [URLQueryItem(name: "q", value: text)]
+        let query = (parts.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        let (body, response) = try await URLSession.shared.data(for: request("\(path)?\(query)"))
+        if (response as? HTTPURLResponse)?.statusCode == 404 {
+            throw PCError(errorDescription: "Update Utabako on your PC to search albums.")
+        }
+        try check(response)
+        return try JSONDecoder().decode(PCResults.self, from: body).songs
+    }
+
+    func loadHome() async {
+        guard paired else { return }
         do {
-            var ask = try request("discover")
-            ask.httpMethod = "POST"
-            ask.httpBody = try JSONEncoder().encode(PCTaste(artists: artists, have: Array(have.prefix(1000))))
-            suggestions = try JSONDecoder().decode(PCResults.self, from: try await data(ask)).songs
+            let (body, response) = try await URLSession.shared.data(for: request("home"))
+            if (response as? HTTPURLResponse)?.statusCode == 404 {
+                throw PCError(errorDescription: "Update Utabako on your PC to see top songs and new releases.")
+            }
+            try check(response)
+            let found = try JSONDecoder().decode(PCHome.self, from: body)
+            top = PCResult.unique(found.top)
+            releases = found.releases
         } catch {
             if !Task.isCancelled {
                 status = error.localizedDescription
@@ -233,15 +293,48 @@ final class PCLink {
         }
     }
 
+    func suggest(artists: [String], have: [String]) async {
+        guard paired, !artists.isEmpty else { return }
+        do {
+            var ask = try request("discover")
+            ask.httpMethod = "POST"
+            ask.httpBody = try JSONEncoder().encode(PCTaste(artists: artists, have: Array(have.prefix(1000))))
+            suggestions = PCResult.unique(try JSONDecoder().decode(PCResults.self, from: try await data(ask)).songs)
+            suggestedFrom = artists
+        } catch {
+            if !Task.isCancelled {
+                status = error.localizedDescription
+            }
+        }
+    }
+
+    func tracks(of album: PCResult) async throws -> [PCResult] {
+        let body = try await data(request("album/\(album.id)"))
+        return try JSONDecoder().decode(PCResults.self, from: body).songs
+    }
+
     func download(_ result: PCResult) async {
         await work {
-            var request = try self.request("jobs")
-            request.httpMethod = "POST"
-            request.httpBody = try JSONEncoder().encode(["id": result.id])
-            let job = try JSONDecoder().decode(PCQueued.self, from: try await self.data(request))
-            self.downloads.removeAll { $0.id == job.id }
-            self.downloads.insert(PCDownload(id: job.id, title: result.title, artist: result.artist), at: 0)
+            try await self.queue(result)
         }
+    }
+
+    func download(all wanted: [PCResult]) async {
+        await work {
+            for result in wanted {
+                try await self.queue(result)
+            }
+            self.status = wanted.count == 1 ? "Added 1 song to Downloads." : "Added \(wanted.count) songs to Downloads."
+        }
+    }
+
+    private func queue(_ result: PCResult) async throws {
+        var ask = try request("jobs")
+        ask.httpMethod = "POST"
+        ask.httpBody = try JSONEncoder().encode(["id": result.id])
+        let job = try JSONDecoder().decode(PCQueued.self, from: try await data(ask))
+        downloads.removeAll { $0.id == job.id }
+        downloads.insert(PCDownload(id: job.id, title: result.title, artist: result.artist), at: 0)
     }
 
     func clearFinished() {
@@ -336,7 +429,11 @@ final class PCLink {
         paired = false
         songs = []
         results = []
+        albums = []
+        top = []
+        releases = []
         suggestions = []
+        suggestedFrom = []
         downloads = []
         status = ""
     }

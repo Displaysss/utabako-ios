@@ -29,31 +29,29 @@ private struct PlayerWidgetView: View {
     }
 
     private func small(_ now: NowSnapshot) -> some View {
-        VStack {
-            Spacer(minLength: 0)
-            HStack(spacing: 6) {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                RingCover(entry: entry, size: 58)
                 Names(now: now, size: 13)
                 Spacer(minLength: 0)
-                PlayButton(entry: entry, width: 44)
             }
-            .padding(.leading, 10)
-            .padding([.vertical, .trailing], 6)
-            .modifier(CoverPanel(radius: 18))
+            Spacer(minLength: 0)
+            Transport(entry: entry, side: 36, spacing: 5, wide: true)
         }
-        .padding(9)
-        .background { CoverFill(data: now.cover) }
+        .padding(12)
     }
 
     private func medium(_ now: NowSnapshot) -> some View {
-        HStack(spacing: 14) {
-            RingCover(entry: entry, size: 122)
-            VStack(alignment: .leading, spacing: 12) {
-                Names(now: now)
-                Transport(entry: entry, side: 42, spacing: 5)
+        VStack(spacing: 8) {
+            HStack(spacing: 14) {
+                RingCover(entry: entry, size: 74)
+                Names(now: now, size: 18)
+                Spacer(minLength: 0)
             }
             Spacer(minLength: 0)
+            Transport(entry: entry, side: 42, spacing: 10, wide: true)
         }
-        .padding(.horizontal, 14)
+        .padding(13)
     }
 
     private func large(_ now: NowSnapshot) -> some View {
@@ -71,7 +69,7 @@ private struct PlayerWidgetView: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .modifier(GlassPanel(radius: 20))
-            Transport(entry: entry, side: 52, spacing: 16)
+            Transport(entry: entry, side: 50, spacing: 10, wide: true)
         }
         .padding(18)
     }

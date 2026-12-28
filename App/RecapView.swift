@@ -1,17 +1,44 @@
 import SwiftUI
 
+enum ListenTime {
+    private static let key = "listened"
+
+    static var days: [(day: Date, seconds: Double)] {
+        let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
+        return saved.compactMap { day, seconds in
+            Double(day).map { (Date(timeIntervalSince1970: $0), seconds) }
+        }
+    }
+
+    static func add(_ seconds: Double, at date: Date = Date()) {
+        var saved = UserDefaults.standard.dictionary(forKey: key) as? [String: Double] ?? [:]
+        saved[String(Int(Calendar.current.startOfDay(for: date).timeIntervalSince1970)), default: 0] += seconds
+        UserDefaults.standard.set(saved, forKey: key)
+    }
+}
+
 struct RecapView: View {
     private enum Span: String, CaseIterable {
         case week = "7 days"
-        case month = "30 days"
-        case year = "This year"
-        case all = "All time"
+        case recent = "30 days"
+        case month = "Month"
+        case year = "Year"
+        case all = "All"
 
-        func holds(_ date: Date, now: Date) -> Bool {
+        var step: Calendar.Component? {
+            switch self {
+            case .month: .month
+            case .year: .year
+            default: nil
+            }
+        }
+
+        func holds(_ date: Date, now: Date, shown: Date) -> Bool {
             switch self {
             case .week: now.timeIntervalSince(date) < 7 * 86_400
-            case .month: now.timeIntervalSince(date) < 30 * 86_400
-            case .year: Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
+            case .recent: now.timeIntervalSince(date) < 30 * 86_400
+            case .month: Calendar.current.isDate(date, equalTo: shown, toGranularity: .month)
+            case .year: Calendar.current.isDate(date, equalTo: shown, toGranularity: .year)
             case .all: true
             }
         }
@@ -30,12 +57,16 @@ struct RecapView: View {
         var different = 0
         var days = 0
         var time = ""
+        var listened = 0.0
+        var since: Date?
+        var first: Date?
         var songs: [Ranked] = []
         var artists: [Ranked] = []
     }
 
     let player: SongPlayer
     @State private var span = Span.week
+    @State private var shown = Date()
     @State private var summary = Summary()
 
     var body: some View {
@@ -47,8 +78,14 @@ struct RecapView: View {
                 ForEach(Span.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.segmented)
+            if let step = span.step {
+                stepper(step)
+            }
             ScrollView {
                 VStack(spacing: 18) {
+                    if summary.listened > 0 {
+                        listening
+                    }
                     if summary.plays == 0 {
                         Text("Nothing played in this period yet. A song counts after 30 seconds.")
                             .foregroundStyle(Theme.soft)
@@ -67,8 +104,50 @@ struct RecapView: View {
             await player.tracks()
             count()
         }
-        .onChange(of: span) { count() }
+        .onChange(of: span) {
+            shown = Date()
+            count()
+        }
+        .onChange(of: shown) { count() }
         .onChange(of: player.fileName) { count() }
+    }
+
+    private func stepper(_ step: Calendar.Component) -> some View {
+        let calendar = Calendar.current
+        let atStart = summary.first.map { calendar.compare(shown, to: $0, toGranularity: step) != .orderedDescending } ?? true
+        let atEnd = calendar.compare(shown, to: Date(), toGranularity: step) != .orderedAscending
+        return HStack {
+            SquareButton(symbol: "chevron.left", label: "Earlier") {
+                shown = calendar.date(byAdding: step, value: -1, to: shown) ?? shown
+            }
+            .disabled(atStart)
+            .opacity(atStart ? 0.4 : 1)
+            Spacer()
+            Text(step == .month ? shown.formatted(.dateTime.month(.wide).year()) : shown.formatted(.dateTime.year()))
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+            Spacer()
+            SquareButton(symbol: "chevron.right", label: "Later") {
+                shown = calendar.date(byAdding: step, value: 1, to: shown) ?? shown
+            }
+            .disabled(atEnd)
+            .opacity(atEnd ? 0.4 : 1)
+        }
+    }
+
+    private var listening: some View {
+        VStack(spacing: 2) {
+            number(duration(summary.listened), "listening time")
+            if let since = summary.since {
+                Text("Time is counted from \(since.formatted(date: .abbreviated, time: .omitted)).")
+                    .font(.caption)
+                    .foregroundStyle(Theme.soft)
+            }
+        }
+    }
+
+    private func duration(_ seconds: Double) -> String {
+        let minutes = Int(seconds) / 60
+        return minutes < 60 ? "\(minutes) min" : "\(minutes / 60) h \(minutes % 60) min"
     }
 
     private var numbers: some View {
@@ -118,7 +197,9 @@ struct RecapView: View {
 
     private func count() {
         let now = Date()
-        let plays = PlayHistory.all.filter { span.holds($0.at, now: now) }
+        let history = PlayHistory.all
+        let days = ListenTime.days
+        let plays = history.filter { span.holds($0.at, now: now, shown: shown) }
         let known = Dictionary(player.library.map { ($0.id.lastPathComponent, $0) }) { first, _ in first }
         let counts = Dictionary(grouping: plays, by: \.song).mapValues(\.count)
         let songs = counts.map { name, count in
@@ -144,11 +225,14 @@ struct RecapView: View {
             different: counts.count,
             days: Set(plays.map { Calendar.current.startOfDay(for: $0.at) }).count,
             time: busiest ?? "",
+            listened: days.filter { span.holds($0.day, now: now, shown: shown) }.reduce(0) { $0 + $1.seconds },
+            since: days.map(\.day).min(),
+            first: (history.map(\.at) + days.map(\.day)).min(),
             songs: ranked(songs),
             artists: ranked(artists.map { Ranked(id: $0.key, title: $0.key, note: "", art: $0.value.art, count: $0.value.count) }))
     }
 
     private func ranked(_ rows: [Ranked]) -> [Ranked] {
-        Array(rows.sorted { $0.count == $1.count ? $0.title < $1.title : $0.count > $1.count }.prefix(5))
+        Array(rows.sorted { $0.count == $1.count ? $0.title < $1.title : $0.count > $1.count }.prefix(span.step == nil ? 5 : 10))
     }
 }

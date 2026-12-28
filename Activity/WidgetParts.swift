@@ -181,6 +181,7 @@ struct ControlButton: View {
     var width: CGFloat = 44
     var height: CGFloat = 44
     var filled = false
+    var wide = false
     @Environment(\.widgetRenderingMode) private var mode
 
     var body: some View {
@@ -188,7 +189,8 @@ struct ControlButton: View {
             Image(systemName: symbol)
                 .font(.system(size: height * 0.36, weight: .semibold))
                 .foregroundStyle(filled && mode == .fullColor ? widgetInk : .white)
-                .frame(width: width, height: height)
+                .frame(width: wide ? nil : width, height: height)
+                .frame(maxWidth: wide ? .infinity : nil)
                 .background(filled ? entry.accent.opacity(mode == .fullColor ? 1 : 0.35) : .white.opacity(0.09),
                             in: .rect(cornerRadius: height * 0.34))
                 .contentShape(.rect)
@@ -202,10 +204,11 @@ struct PlayButton: View {
     let entry: NowEntry
     var width: CGFloat = 52
     var height: CGFloat = 44
+    var wide = false
 
     var body: some View {
         ControlButton(entry: entry, symbol: entry.playing ? "pause.fill" : "play.fill", action: "toggle",
-                      label: entry.playing ? "Pause" : "Play", width: width, height: height, filled: true)
+                      label: entry.playing ? "Pause" : "Play", width: width, height: height, filled: true, wide: wide)
     }
 }
 
@@ -213,12 +216,13 @@ struct Transport: View {
     let entry: NowEntry
     var side: CGFloat = 44
     var spacing: CGFloat = 6
+    var wide = false
 
     var body: some View {
         HStack(spacing: spacing) {
-            ControlButton(entry: entry, symbol: "backward.fill", action: "previous", label: "Previous", width: side, height: side)
-            PlayButton(entry: entry, width: side + 12, height: side)
-            ControlButton(entry: entry, symbol: "forward.fill", action: "next", label: "Next", width: side, height: side)
+            ControlButton(entry: entry, symbol: "backward.fill", action: "previous", label: "Previous", width: side, height: side, wide: wide)
+            PlayButton(entry: entry, width: side + 12, height: side, wide: wide)
+            ControlButton(entry: entry, symbol: "forward.fill", action: "next", label: "Next", width: side, height: side, wide: wide)
         }
     }
 }

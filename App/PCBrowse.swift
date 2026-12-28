@@ -1,10 +1,24 @@
 import SwiftUI
 
-struct PCBrowse: View {
+struct PCBrowse<Shelf: View>: View {
     let player: SongPlayer
-    var tracks: [Track] = []
+    let tracks: [Track]
+    private let shelf: () -> Shelf
     private let link = PCLink.shared
     @State private var text = ""
+    @State private var albumsOnly = false
+    @State private var opened: PCResult?
+    @State private var albumSongs: [PCResult] = []
+    @State private var albumProblem = ""
+    @State private var albumLoading = false
+    @State private var allTop = false
+    @State private var ownedArtists: [String: [String]] = [:]
+
+    init(player: SongPlayer, tracks: [Track] = [], @ViewBuilder shelf: @escaping () -> Shelf) {
+        self.player = player
+        self.tracks = tracks
+        self.shelf = shelf
+    }
 
     private var wanted: String {
         text.trimmingCharacters(in: .whitespaces)
@@ -15,12 +29,19 @@ struct PCBrowse: View {
             if link.paired {
                 content
             } else {
+                shelf()
                 Text("Pair with your PC in Settings, under Get songs from my PC.")
                     .foregroundStyle(Theme.soft)
                     .multilineTextAlignment(.center)
             }
         }
-        .task(id: wanted) {
+        .sheet(item: $opened) { albumSheet($0) }
+        .task(id: link.paired) {
+            if link.top.isEmpty && link.releases.isEmpty {
+                await link.loadHome()
+            }
+        }
+        .task(id: "\(albumsOnly) \(wanted)") {
             guard !wanted.isEmpty else {
                 link.clearResults()
                 return
@@ -30,7 +51,7 @@ struct PCBrowse: View {
             } catch {
                 return
             }
-            await link.find(wanted)
+            await link.find(wanted, albumsOnly: albumsOnly)
         }
         .task {
             while !Task.isCancelled {
@@ -39,6 +60,8 @@ struct PCBrowse: View {
             }
         }
         .task(id: tracks.count) {
+            ownedArtists = Dictionary(grouping: tracks) { PCResult.key($0.title) }
+                .mapValues { $0.map { PCResult.key($0.artist) }.filter { !$0.isEmpty } }
             if link.suggestions.isEmpty {
                 await suggest()
             }
@@ -60,6 +83,13 @@ struct PCBrowse: View {
         }
         .padding(14)
         .glassEffect(in: .rect(cornerRadius: 18))
+        if !wanted.isEmpty {
+            Picker("Search for", selection: $albumsOnly) {
+                Text("Songs").tag(false)
+                Text("Albums").tag(true)
+            }
+            .pickerStyle(.segmented)
+        }
         if !link.status.isEmpty {
             Text(link.status)
                 .font(.footnote)
@@ -70,6 +100,14 @@ struct PCBrowse: View {
             downloads
         }
         if wanted.isEmpty {
+            shelf()
+            if !link.top.isEmpty {
+                topSongs
+            }
+            if !link.releases.isEmpty {
+                newReleases
+            }
+            let fresh = link.suggestions.filter { !owned($0) }
             if !link.suggestions.isEmpty {
                 HStack {
                     Text("Songs for you").font(.headline)
@@ -77,11 +115,71 @@ struct PCBrowse: View {
                     Button("Refresh") { Task { await suggest() } }
                         .font(.footnote)
                 }
-                ForEach(link.suggestions) { row($0) }
+                if !link.suggestedFrom.isEmpty {
+                    Text("Based on \(link.suggestedFrom.prefix(3).joined(separator: ", "))")
+                        .font(.caption)
+                        .foregroundStyle(Theme.soft)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(fresh) { row($0) }
             }
+        } else if albumsOnly {
+            ForEach(link.albums) { albumRow($0) }
         } else {
             ForEach(link.results) { row($0) }
         }
+    }
+
+    @ViewBuilder private var topSongs: some View {
+        HStack {
+            Text("Top songs").font(.headline)
+            Spacer()
+            if link.top.count > 3 {
+                Button(allTop ? "Show less" : "See all") { allTop.toggle() }
+                    .font(.footnote)
+            }
+        }
+        ForEach(Array(link.top.prefix(allTop ? link.top.count : 3).enumerated()), id: \.element.id) { place, result in
+            HStack(spacing: 10) {
+                Text("\(place + 1)")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.accent)
+                    .frame(width: 22)
+                row(result)
+            }
+        }
+    }
+
+    @ViewBuilder private var newReleases: some View {
+        Text("New releases")
+            .font(.headline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 12) {
+                ForEach(link.releases) { album in
+                    Button {
+                        open(album)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            cover(album, side: 104, corner: 20)
+                            Text(album.title).font(.system(size: 13, weight: .semibold, design: .rounded))
+                            Text(album.artist).font(.caption).foregroundStyle(Theme.soft)
+                        }
+                        .lineLimit(1)
+                        .frame(width: 104, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    private func open(_ album: PCResult) {
+        albumSongs = []
+        albumProblem = ""
+        albumLoading = true
+        opened = album
     }
 
     private var downloads: some View {
@@ -125,21 +223,96 @@ struct PCBrowse: View {
         }
     }
 
+    private func cover(_ result: PCResult, side: CGFloat = 48, corner: CGFloat = 12) -> some View {
+        AsyncImage(url: result.cover.flatMap(URL.init(string:))) { image in
+            image.resizable().scaledToFill()
+        } placeholder: {
+            LinearGradient(colors: Theme.sleeve, startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+        .frame(width: side, height: side)
+        .clipShape(.rect(cornerRadius: corner))
+    }
+
+    private func albumRow(_ album: PCResult) -> some View {
+        Button {
+            open(album)
+        } label: {
+            HStack(spacing: 12) {
+                cover(album)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(album.title).lineLimit(1)
+                    Text([album.artist, album.detail].filter { !$0.isEmpty }.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(Theme.soft)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.soft)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func albumSheet(_ album: PCResult) -> some View {
+        let missing = albumSongs.filter { !owned($0) }
+        return NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    if albumLoading {
+                        ProgressView()
+                    } else if !albumProblem.isEmpty {
+                        Text(albumProblem).foregroundStyle(.orange)
+                    } else if albumSongs.isEmpty {
+                        Text("No songs can be downloaded from this album.").foregroundStyle(Theme.soft)
+                    } else {
+                        Button(missing.isEmpty ? "All on this iPhone" : "Download \(missing.count) of \(albumSongs.count)",
+                               systemImage: "arrow.down.circle") {
+                            Task { await link.download(all: missing) }
+                        }
+                        .buttonStyle(.glassProminent)
+                        .disabled(missing.isEmpty || link.busy)
+                        if !link.status.isEmpty {
+                            Text(link.status)
+                                .font(.footnote)
+                                .foregroundStyle(Theme.soft)
+                        }
+                        ForEach(albumSongs) { row($0) }
+                    }
+                }
+                .padding()
+            }
+            .navigationTitle(album.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                Button("Done") { opened = nil }
+            }
+            .task(id: album.id) {
+                do {
+                    albumSongs = try await link.tracks(of: album)
+                } catch {
+                    albumProblem = error.localizedDescription
+                }
+                albumLoading = false
+            }
+        }
+        .fontDesign(.rounded)
+    }
+
     private func row(_ result: PCResult) -> some View {
         HStack(spacing: 12) {
-            AsyncImage(url: result.cover.flatMap(URL.init(string:))) { image in
-                image.resizable().scaledToFill()
-            } placeholder: {
-                LinearGradient(colors: Theme.sleeve, startPoint: .topLeading, endPoint: .bottomTrailing)
-            }
-            .frame(width: 48, height: 48)
-            .clipShape(.rect(cornerRadius: 12))
+            cover(result)
             VStack(alignment: .leading, spacing: 2) {
                 Text(result.title).lineLimit(1)
                 Text([result.artist, result.detail].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(.caption)
                     .foregroundStyle(Theme.soft)
                     .lineLimit(1)
+                if owned(result) {
+                    Label("On this iPhone", systemImage: "checkmark.circle.fill")
+                        .font(.caption2)
+                        .foregroundStyle(Theme.soft)
+                }
             }
             Spacer(minLength: 0)
             Button {
@@ -154,13 +327,20 @@ struct PCBrowse: View {
         }
     }
 
+    private func owned(_ result: PCResult) -> Bool {
+        let artist = PCResult.key(result.artist)
+        return ownedArtists[PCResult.key(result.title)]?.contains {
+            artist.contains($0) || $0.contains(artist)
+        } ?? false
+    }
+
     private func suggest() async {
-        let plays = Dictionary(grouping: PlayHistory.all, by: \.song).mapValues(\.count)
-        var weights: [String: Int] = [:]
-        for track in tracks where !track.artist.isEmpty {
-            weights[track.artist, default: 0] += 1 + plays[track.id.lastPathComponent, default: 0]
-        }
-        let artists = weights.sorted { $0.value > $1.value }.prefix(6).map(\.key)
-        await link.suggest(artists: Array(artists), have: tracks.map(\.title))
+        await link.suggest(artists: Taste.artists(tracks: tracks, plays: PlayHistory.all), have: tracks.map(\.title))
+    }
+}
+
+extension PCBrowse where Shelf == EmptyView {
+    init(player: SongPlayer, tracks: [Track] = []) {
+        self.init(player: player, tracks: tracks) { EmptyView() }
     }
 }

@@ -1,3 +1,4 @@
+import AppIntents
 import Foundation
 import Observation
 import SwiftUI
@@ -85,6 +86,7 @@ final class PlaylistStore {
         guard canSave else { return }
         do {
             try JSONEncoder().encode(lists).write(to: file, options: .atomic)
+            UtabakoShortcuts.updateAppShortcutParameters()
         } catch {
             problem = "Could not save: \(error.localizedDescription)"
         }

@@ -1,3 +1,4 @@
+import AppIntents
 import AVFoundation
 import Observation
 import UIKit
@@ -40,6 +41,8 @@ final class SongPlayer {
         didSet { UserDefaults.standard.set(queue, forKey: "queue") }
     }
     @ObservationIgnored private var counted = false
+    @ObservationIgnored private var heardFrom: (song: String, time: Double)?
+    @ObservationIgnored private var unsaved = 0.0
     @ObservationIgnored private var wantsPlay = false
     @ObservationIgnored private var upNext: [NowSnapshot.Song] = []
     @ObservationIgnored private var following = false
@@ -74,8 +77,21 @@ final class SongPlayer {
 
     private func routeChanged(_ reason: UInt?) {
         if reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
-            setPlaying(false)
+            pause()
         }
+    }
+
+    static func prepareAudio() throws {
+        try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+    }
+
+    func pause() {
+        wantsPlay = false
+        isPlaying = false
+        resumeAfterInterruption = false
+        stopOutgoing()
+        audio?.pause()
+        refresh()
     }
 
     func restore() async {
@@ -135,7 +151,9 @@ final class SongPlayer {
         case "play": setPlaying(true)
         case "pause": setPlaying(false)
         default:
-            if action.hasPrefix("jump:"), let step = Int(action.dropFirst(5)) {
+            if action.hasPrefix("seek:"), let time = Double(action.dropFirst(5)) {
+                seek(to: time)
+            } else if action.hasPrefix("jump:"), let step = Int(action.dropFirst(5)) {
                 await skip(step)
                 if !isPlaying {
                     toggle()
@@ -178,7 +196,7 @@ final class SongPlayer {
     private func start() {
         guard let audio else { return }
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback)
+            try Self.prepareAudio()
             try AVAudioSession.sharedInstance().setActive(true)
             wantsPlay = audio.play()
         } catch {
@@ -190,7 +208,9 @@ final class SongPlayer {
     }
 
     func setPlaying(_ playing: Bool) {
-        if playing != isPlaying {
+        if !playing && !loading {
+            pause()
+        } else if playing != isPlaying {
             toggle()
         }
     }
@@ -301,7 +321,7 @@ final class SongPlayer {
             if let end = sleepEnd, Date() >= end {
                 setSleep(0)
                 if isPlaying {
-                    toggle()
+                    pause()
                 }
             }
             if outgoing?.isPlaying == false {
@@ -324,6 +344,7 @@ final class SongPlayer {
                         refresh()
                     }
                     position = audio.currentTime
+                    listen(audio)
                     if !counted && audio.isPlaying && audio.currentTime >= 30 {
                         counted = true
                         PlayHistory.add(fileName)
@@ -339,6 +360,18 @@ final class SongPlayer {
                 updateWidget(audio)
             }
             try? await Task.sleep(for: .milliseconds(200))
+        }
+    }
+
+    private func listen(_ audio: EQPlayer) {
+        let time = audio.currentTime
+        if audio.isPlaying, let from = heardFrom, from.song == fileName, time > from.time, time - from.time < 5 {
+            unsaved += time - from.time
+        }
+        heardFrom = (fileName, time)
+        if unsaved >= 10 || (!audio.isPlaying && unsaved > 0) {
+            ListenTime.add(unsaved)
+            unsaved = 0
         }
     }
 
@@ -363,7 +396,11 @@ final class SongPlayer {
             trackCache[url] = (stamp, track)
             list.append(track)
         }
+        let changed = library.map(\.id) != list.map(\.id)
         library = list
+        if changed {
+            UtabakoShortcuts.updateAppShortcutParameters()
+        }
         return list
     }
 
